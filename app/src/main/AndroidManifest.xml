@@ -259,8 +259,9 @@
             android:exported="false"
             android:configChanges="screenSize|orientation|keyboardHidden"/>
         <activity
-            android:theme="@style/Theme.AppCompat.NoActionBar"
+            android:theme="@style/Theme.FocusGuardPro"
             android:name="com.focusguardpro.app.DeactivationActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"/>
         <activity
             android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"

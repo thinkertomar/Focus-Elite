@@ -418,16 +418,36 @@ input { font-family: var(--font); }
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 }
 .img-offline-fallback {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  margin: 6px 0;
-  border-radius: 8px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border-radius: 10px;
   background: rgba(108, 142, 255, 0.1);
-  border: 1px dashed rgba(108, 142, 255, 0.4);
+  border: 1px dashed rgba(108, 142, 255, 0.42);
   color: var(--text2);
   font-size: 0.78rem;
+  line-height: 1.45;
+}
+.img-fallback-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.img-fallback-title {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+.img-fallback-detail {
+  color: var(--text2);
+  font-size: 0.74rem;
+  word-break: break-word;
 }
 /* Built-in Offline & Instant Math Rendering Styles */
 .m-math {

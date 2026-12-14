@@ -19,6 +19,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -61,19 +63,23 @@ class InsightsDashboardActivity : AppCompatActivity() {
     private lateinit var tvAvgBestDay: TextView
     private lateinit var synergyHeroRing: RingProgressView
     private lateinit var tvSynergyGradeBadge: TextView
+    private var tvSynergyGradeExplanation: TextView? = null
+    private var tvScoreReconciliationNote: TextView? = null
     private lateinit var tvPillarScreenScore: TextView
+    private var tvPillarScreenMeta: TextView? = null
     private lateinit var pbPillarScreen: ProgressBar
     private lateinit var tvPillarStepScore: TextView
+    private var tvPillarStepMeta: TextView? = null
     private lateinit var pbPillarStep: ProgressBar
     private lateinit var tvPillarWorkoutScore: TextView
+    private var tvPillarWorkoutMeta: TextView? = null
     private lateinit var pbPillarWorkout: ProgressBar
     private lateinit var tvTrendCurveCallout: TextView
     private lateinit var trendCurveView: SynergyTrendCurveView
     private lateinit var eliteAdapter: EliteInsightDayAdapter
 
     companion object {
-        // Lowered from 8h max study cap -> 6h (360 min) earns full Study pillar points; studying up to 8h+ is never penalized.
-        private const val STUDY_TARGET_MINUTES = 360
+        private const val STUDY_TARGET_MINUTES = DisciplineScoreCalculator.STUDY_TARGET_MINUTES
     }
 
     private var loadJob: Job? = null
@@ -87,6 +93,7 @@ class InsightsDashboardActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_insights_dashboard)
+        applySystemBarInsets()
 
         findViewById<View>(R.id.btnInsightsBack)?.setOnClickListener { finish() }
 
@@ -97,11 +104,16 @@ class InsightsDashboardActivity : AppCompatActivity() {
         synergyHeroRing = findViewById(R.id.synergyHeroRing)
         synergyHeroRing.ringColor = Color.parseColor("#16D99A")
         tvSynergyGradeBadge = findViewById(R.id.tvSynergyGradeBadge)
+        tvSynergyGradeExplanation = findViewById(R.id.tvSynergyGradeExplanation)
+        tvScoreReconciliationNote = findViewById(R.id.tvScoreReconciliationNote)
         tvPillarScreenScore = findViewById(R.id.tvPillarScreenScore)
+        tvPillarScreenMeta = findViewById(R.id.tvPillarScreenMeta)
         pbPillarScreen = findViewById(R.id.pbPillarScreen)
         tvPillarStepScore = findViewById(R.id.tvPillarStepScore)
+        tvPillarStepMeta = findViewById(R.id.tvPillarStepMeta)
         pbPillarStep = findViewById(R.id.pbPillarStep)
         tvPillarWorkoutScore = findViewById(R.id.tvPillarWorkoutScore)
+        tvPillarWorkoutMeta = findViewById(R.id.tvPillarWorkoutMeta)
         pbPillarWorkout = findViewById(R.id.pbPillarWorkout)
         tvTrendCurveCallout = findViewById(R.id.tvTrendCurveCallout)
 
@@ -174,17 +186,36 @@ class InsightsDashboardActivity : AppCompatActivity() {
         loadInsights(currentDays)
     }
 
+    private fun applySystemBarInsets() {
+        val column = findViewById<View>(R.id.insightsMainColumn) ?: return
+        val baseLeft = column.paddingLeft
+        val baseTop = column.paddingTop
+        val baseRight = column.paddingRight
+        val baseBottom = column.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(column) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(
+                baseLeft + bars.left,
+                baseTop + bars.top,
+                baseRight + bars.right,
+                baseBottom + bars.bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(column)
+    }
+
     private fun updateRangePillStyle(rb7: RadioButton?, rb30: RadioButton?, is7Days: Boolean) {
         if (is7Days) {
             rb7?.setBackgroundResource(R.drawable.bg_fitness_pill)
-            rb7?.setTextColor(Color.parseColor("#16D99A"))
+            rb7?.setTextColor(Color.parseColor("#00E5FF"))
             rb30?.background = null
-            rb30?.setTextColor(Color.parseColor("#8995A3"))
+            rb30?.setTextColor(Color.parseColor("#94A3B8"))
         } else {
             rb30?.setBackgroundResource(R.drawable.bg_fitness_pill)
-            rb30?.setTextColor(Color.parseColor("#16D99A"))
+            rb30?.setTextColor(Color.parseColor("#00E5FF"))
             rb7?.background = null
-            rb7?.setTextColor(Color.parseColor("#8995A3"))
+            rb7?.setTextColor(Color.parseColor("#94A3B8"))
         }
     }
 
@@ -216,96 +247,16 @@ class InsightsDashboardActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Study & Focus Hygiene Score (0–40 points):
-     * - Study Effort (0–26 pts): Target lowered from 8h max to 6h (360 min) so 4h–6h study earns
-     *   strong/full marks and studying up to 8h+ is rewarded, never penalized.
-     * - Distraction Hygiene (0–14 pts): Penalizes ONLY distracting app/site time, never Study/Improve.
-     * - Legacy fallback (older days without per-category events): gently scores up to 8h without harsh wipeout.
-     */
-    private fun computeStudyAndFocusScore(
-        studyMins: Int,
-        distractMins: Int,
-        totalScreenMins: Int,
-        hasCategorySplit: Boolean
-    ): Int {
-        if (hasCategorySplit) {
-            val studyPts = ((studyMins.toFloat() / STUDY_TARGET_MINUTES.toFloat()) * 26f)
-                .roundToInt()
-                .coerceIn(0, 26)
-            val distractPts = when {
-                distractMins <= 30 -> 14
-                distractMins <= 60 -> 11
-                distractMins <= 90 -> 8
-                distractMins <= 120 -> 5
-                else -> (5 - ((distractMins - 120) / 20)).coerceIn(0, 5)
-            }
-            return (studyPts + distractPts).coerceIn(0, 40)
-        }
-        // Fallback when only total screen time exists (e.g., >10 days ago): do not penalize up to 8h study days
-        return when {
-            totalScreenMins <= 0 -> 18
-            totalScreenMins <= 360 -> 30
-            totalScreenMins <= 480 -> 26
-            else -> (26 - ((totalScreenMins - 480) / 30) * 4).coerceIn(8, 26)
-        }
-    }
-
-    /**
-     * Fitness Tracker Pillar (0–35 points):
-     * Combines Daily Steps (0–23 pts) + Genuine Daily Exercise Sets logged in ExerciseDao (0–12 pts).
-     * Walking sessions are strictly NEVER counted as workout sets; they contribute only via steps
-     * (plus a capped +2..+3 cardio endurance credit on >=125% step days when 0 strength sets are logged,
-     * capped at 26/35 so genuine exercise sets are needed for top fitness scores).
-     */
-    private fun computeFitnessTrackerScore(
-        steps: Int,
-        stepGoal: Int,
-        genuineExerciseSets: Int
-    ): Int {
-        val safeGoal = stepGoal.coerceAtLeast(1000)
-        val stepRatio = steps.toFloat() / safeGoal.toFloat()
-        val stepPts = (stepRatio * 23f).roundToInt().coerceIn(0, 23)
-        val setPts = when {
-            genuineExerciseSets >= 4 -> 12
-            genuineExerciseSets == 3 -> 10
-            genuineExerciseSets == 2 -> 7
-            genuineExerciseSets == 1 -> 4
-            stepRatio >= 1.50f -> 3
-            stepRatio >= 1.25f -> 2
-            else -> 0
-        }
-        val total = (stepPts + setPts).coerceIn(0, 35)
-        return if (genuineExerciseSets == 0) total.coerceAtMost(26) else total
-    }
-
-    /**
-     * Clinical Sleep & Recovery Pillar (0–25 points):
-     * Maps SmartSleepEngine's 5-domain sleep medicine recovery score (0–100) into 0–25 pillar points.
-     */
-    private fun computeSleepRecoveryPillarScore(sleep: SmartSleepEngine.SleepDetectionResult?): Int {
-        if (sleep == null || !sleep.hasValidSleep || sleep.qualityScore <= 0) return 0
-        return ((sleep.qualityScore * 25f) / 100f).roundToInt().coerceIn(1, 25)
-    }
-
     private fun loadInsights(days: Int) {
         loadJob?.cancel()
 
-        // Fast instant frame-0 binding so "--/100" never hangs while IO queries complete
-        val cachedSnap = UsageStatsHelper.getCachedTodaySnapshot(this)
-        if (cachedSnap != null && eliteAdapter.itemCount == 0) {
-            val todayTotalMins = (cachedSnap.totalScreenTimeMs / 60_000L).toInt().coerceAtLeast(0)
-            val todayStudyMins = ((cachedSnap.studyMs + cachedSnap.improveMs) / 60_000L).toInt().coerceAtLeast(0)
-            val todayDistractMins = (cachedSnap.distractMs / 60_000L).toInt().coerceAtLeast(0)
-            val hasSplit = (cachedSnap.studyMs + cachedSnap.improveMs + cachedSnap.distractMs + cachedSnap.utilityMs) > 0L
-            val screenScore = computeStudyAndFocusScore(todayStudyMins, todayDistractMins, todayTotalMins, hasSplit)
-            val quickScore = (screenScore + 25).coerceIn(0, 100)
-            tvSynergyScore.text = "$quickScore/100"
-            synergyHeroRing.progress = quickScore / 100f
-            val showMins = if (hasSplit) todayStudyMins else todayTotalMins
-            tvAvgFocus.text = "${showMins / 60}h ${showMins % 60}m"
-            val quickSteps = try { StepPrefs.getDailySteps(this).coerceAtLeast(0) } catch (_: Throwable) { 0 }
-            tvAvgSteps.text = if (quickSteps > 0) String.format(Locale.getDefault(), "%,d", quickSteps) else "—"
+        // Never fabricate placeholder scores before authoritative DB/telemetry rollups complete.
+        if (eliteAdapter.itemCount == 0) {
+            tvSynergyScore.text = "--/100"
+            synergyHeroRing.progress = 0f
+            tvSynergyGradeBadge.text = "Calculating score…"
+            tvSynergyGradeExplanation?.text = "Analyzing your last $days days of study, fitness, and sleep."
+            tvScoreReconciliationNote?.text = "Score = Study (40) + Fitness (35) + Sleep (25)"
         }
 
         DailyRollupManager.rollupIfNeeded(applicationContext)
@@ -423,7 +374,7 @@ class InsightsDashboardActivity : AppCompatActivity() {
             }
             val sleepByDayKey = periodSleep?.dailyNights?.toMap().orEmpty()
 
-            val dayList = ArrayList<DayInsight>(days)
+            val dayInputs = ArrayList<DisciplineScoreCalculator.DayScoreInput>(days)
             val localStudyMap = HashMap<String, Int>()
             val localDistractMap = HashMap<String, Int>()
             val localSplitMap = HashMap<String, Boolean>()
@@ -431,14 +382,10 @@ class InsightsDashboardActivity : AppCompatActivity() {
 
             var totalScreenMins = 0
             var totalStudyMins = 0
+            var totalDistractMins = 0
             var studySplitDays = 0
             var totalSteps = 0
-            var totalScore = 0
-            var totalScreenScore = 0
-            var totalFitnessScore = 0
-            var totalSleepPillarScore = 0
-            var sleepTrackedDays = 0
-            var countedDays = 0
+            var totalExerciseSets = 0
 
             for (desc in descriptors) {
                 val i = desc.idx
@@ -486,6 +433,7 @@ class InsightsDashboardActivity : AppCompatActivity() {
                 localSplitMap[dateStr] = hasSplit
                 if (hasSplit) {
                     totalStudyMins += studyMins
+                    totalDistractMins += distractMins
                     studySplitDays++
                 }
 
@@ -508,50 +456,57 @@ class InsightsDashboardActivity : AppCompatActivity() {
                     localSleepMap[dateStr] = sleepResult
                 }
 
-                val screenScore = computeStudyAndFocusScore(studyMins, distractMins, screenTimeMins, hasSplit)
-                val fitnessScore = computeFitnessTrackerScore(steps, stepGoal, exerciseSets)
-                val sleepPillarScore = computeSleepRecoveryPillarScore(sleepResult)
-                val dayScore = if (hasSleep) {
-                    (screenScore + fitnessScore + sleepPillarScore).coerceIn(0, 100)
-                } else {
-                    // Fair scaling across tracked pillars (75 max -> 100) when no overnight sleep record exists yet
-                    (((screenScore + fitnessScore) * 100f) / 75f).roundToInt().coerceIn(0, 100)
-                }
-
                 totalScreenMins += screenTimeMins
                 totalSteps += steps
-                totalScore += dayScore
-                totalScreenScore += screenScore
-                totalFitnessScore += fitnessScore
-                if (hasSleep) {
-                    totalSleepPillarScore += sleepPillarScore
-                    sleepTrackedDays++
-                }
-                countedDays++
+                totalExerciseSets += exerciseSets
 
-                dayList.add(
-                    DayInsight(
+                dayInputs.add(
+                    DisciplineScoreCalculator.DayScoreInput(
                         dateStr = dateStr,
-                        screenTimeMinutes = screenTimeMins,
+                        studyMinutes = studyMins,
+                        distractMinutes = distractMins,
+                        totalScreenMinutes = screenTimeMins,
+                        hasCategorySplit = hasSplit,
                         steps = steps,
-                        exerciseSets = exerciseSets,
-                        score = dayScore,
-                        screenScore = screenScore,
-                        stepScore = fitnessScore,
-                        exerciseScore = sleepPillarScore,
-                        stepGoal = stepGoal
+                        stepGoal = stepGoal,
+                        genuineExerciseSets = exerciseSets,
+                        sleepQualityScore = sleepResult?.qualityScore,
+                        hasValidSleep = hasSleep
                     )
                 )
             }
 
-            val denom = countedDays.coerceAtLeast(1)
-            val avgScore = (totalScore / denom).coerceIn(0, 100)
-            val avgScreenPts = (totalScreenScore / denom).coerceIn(0, 40)
-            val avgFitnessPts = (totalFitnessScore / denom).coerceIn(0, 35)
-            val avgSleepPts = if (sleepTrackedDays > 0) (totalSleepPillarScore / sleepTrackedDays).coerceIn(0, 25) else 0
+            // Single authoritative period summary reconciling headline, ring, pillars, and grade
+            val summary = DisciplineScoreCalculator.computePeriodSummary(dayInputs)
+            val dayList = ArrayList<DayInsight>(dayInputs.size)
+            for (idx in dayInputs.indices) {
+                val inp = dayInputs[idx]
+                val res = summary.dailyResults[idx]
+                dayList.add(
+                    DayInsight(
+                        dateStr = inp.dateStr,
+                        screenTimeMinutes = inp.totalScreenMinutes,
+                        steps = inp.steps,
+                        exerciseSets = inp.genuineExerciseSets,
+                        score = res.totalScore,
+                        screenScore = res.studyScore,
+                        stepScore = res.fitnessScore,
+                        exerciseScore = res.sleepScore,
+                        stepGoal = inp.stepGoal
+                    )
+                )
+            }
+
+            val denom = dayInputs.size.coerceAtLeast(1)
             val avgMins = (totalScreenMins / denom).coerceAtLeast(0)
             val avgStudyMins = if (studySplitDays > 0) (totalStudyMins / studySplitDays).coerceAtLeast(0) else avgMins
+            val avgDistractMins = if (studySplitDays > 0) (totalDistractMins / studySplitDays).coerceAtLeast(0) else 0
             val avgDailySteps = (totalSteps / denom).coerceAtLeast(0)
+            val avgSleepDurationMs = if (localSleepMap.isNotEmpty()) {
+                localSleepMap.values.sumOf { it.effectiveSleepMs } / localSleepMap.size
+            } else {
+                0L
+            }
             val disciplineReport = try {
                 DisciplineDataRepository.loadPeriodInsights(
                     context = appCtx,
@@ -573,45 +528,88 @@ class InsightsDashboardActivity : AppCompatActivity() {
                 sleepByDate.clear()
                 sleepByDate.putAll(localSleepMap)
 
-                tvSynergyScore.text = "$avgScore/100"
-                synergyHeroRing.progress = (avgScore / 100f).coerceIn(0f, 1f)
-                synergyHeroRing.ringColor = scoreAccentColor(avgScore)
+                val headlineScore = summary.overallScore
+                val accent = if (summary.hasAnyData) scoreAccentColor(headlineScore) else Color.parseColor("#94A3B8")
+                tvSynergyScore.text = if (summary.hasAnyData) "$headlineScore/100" else "—/100"
+                synergyHeroRing.progress = if (summary.hasAnyData) (headlineScore / 100f).coerceIn(0f, 1f) else 0f
+                synergyHeroRing.ringColor = accent
 
-                val grade = gradeFor(avgScore)
-                val statusWord = when {
-                    avgScore >= 80 -> "Elite Discipline"
-                    avgScore >= 65 -> "Strong Momentum"
-                    avgScore >= 50 -> "Building Consistency"
-                    else -> "Needs Focus Reset"
-                }
-                tvSynergyGradeBadge.text = "Grade $grade • $statusWord"
-                tvSynergyGradeBadge.setTextColor(scoreAccentColor(avgScore))
-
-                tvPillarScreenScore.text = "$avgScreenPts / 40"
-                pbPillarScreen.progress = (avgScreenPts * 100) / 40
-
-                tvPillarStepScore.text = "$avgFitnessPts / 35"
-                pbPillarStep.progress = (avgFitnessPts * 100) / 35
-
-                if (periodSleep != null && periodSleep.trackedNights > 0) {
-                    tvPillarWorkoutScore.text = "${periodSleep.grade} · $avgSleepPts/25"
-                    pbPillarWorkout.progress = periodSleep.avgRecoveryScore.coerceIn(0, 100)
-                    tvAvgBestDay.text = "${periodSleep.grade} · ${SmartSleepEngine.formatDuration(periodSleep.avgEffectiveSleepMs)}"
+                val assess = summary.gradeAssessment
+                tvSynergyGradeBadge.text = if (summary.hasAnyData) {
+                    "Grade ${assess.grade} • ${assess.label}"
                 } else {
-                    tvPillarWorkoutScore.text = "— / 25"
+                    assess.label
+                }
+                tvSynergyGradeBadge.setTextColor(accent)
+                tvSynergyGradeExplanation?.text = assess.guidance
+                tvScoreReconciliationNote?.text = summary.reconciliationNote
+
+                // Pillar 1: Study & Focus (0–40)
+                val studyPts = summary.studyScore
+                tvPillarScreenScore.text = "Study & Focus — $studyPts/40"
+                tvPillarScreenMeta?.text = if (studySplitDays > 0) {
+                    "Avg ${avgStudyMins / 60}h ${avgStudyMins % 60}m study · ${avgDistractMins}m distractions/day (6h target)"
+                } else if (avgMins > 0) {
+                    "Avg ${avgMins / 60}h ${avgMins % 60}m total screen time/day"
+                } else {
+                    "No study or screen-time records yet"
+                }
+                pbPillarScreen.progress = DisciplineScoreCalculator.progressPercent(
+                    studyPts,
+                    DisciplineScoreCalculator.STUDY_MAX_POINTS
+                )
+
+                // Pillar 2: Fitness Tracker (0–35)
+                val fitnessPts = summary.fitnessScore
+                tvPillarStepScore.text = "Fitness Tracker — $fitnessPts/35"
+                tvPillarStepMeta?.text = if (totalSteps > 0 || totalExerciseSets > 0) {
+                    "Avg ${String.format(Locale.getDefault(), "%,d", avgDailySteps)} / ${String.format(Locale.getDefault(), "%,d", stepGoal)} steps · $totalExerciseSets strength set${if (totalExerciseSets == 1) "" else "s"} in ${days}d"
+                } else {
+                    "No steps or exercise sets recorded yet"
+                }
+                pbPillarStep.progress = DisciplineScoreCalculator.progressPercent(
+                    fitnessPts,
+                    DisciplineScoreCalculator.FITNESS_MAX_POINTS
+                )
+
+                // Pillar 3: Sleep & Recovery (0–25) — reconciled strictly with summary.sleepScore
+                val sleepPts = summary.sleepScore
+                if (summary.trackedSleepNights > 0) {
+                    tvPillarWorkoutScore.text = "Sleep & Recovery — $sleepPts/25"
+                    val sleepGradeSuffix = periodSleep?.grade?.let { "Grade $it · " } ?: ""
+                    tvPillarWorkoutMeta?.text =
+                        "${sleepGradeSuffix}Avg ${SmartSleepEngine.formatDuration(avgSleepDurationMs)} (${summary.trackedSleepNights}/${summary.periodDays} nights tracked)"
+                    pbPillarWorkout.progress = DisciplineScoreCalculator.progressPercent(
+                        sleepPts,
+                        DisciplineScoreCalculator.SLEEP_MAX_POINTS
+                    )
+                    tvAvgBestDay.text = SmartSleepEngine.formatDuration(avgSleepDurationMs)
+                } else {
+                    tvPillarWorkoutScore.text = "Sleep & Recovery — Not logged (0/25)"
+                    tvPillarWorkoutMeta?.text = "Tap Avg Sleep above to log overnight sleep in Daily Notebook"
                     pbPillarWorkout.progress = 0
                     tvAvgBestDay.text = "No data"
                 }
 
-                tvAvgFocus.text = "${avgStudyMins / 60}h ${avgStudyMins % 60}m"
-                tvAvgSteps.text = String.format(Locale.getDefault(), "%,d", avgDailySteps)
+                tvAvgFocus.text = if (studySplitDays > 0 || avgMins > 0) {
+                    "${avgStudyMins / 60}h ${avgStudyMins % 60}m/day"
+                } else {
+                    "No data"
+                }
+                tvAvgSteps.text = if (totalSteps > 0) {
+                    "${String.format(Locale.getDefault(), "%,d", avgDailySteps)}/day"
+                } else {
+                    "No data"
+                }
 
                 // Chronological order (oldest -> newest) for the Synergy Trend Curve
                 val chronological = dayList.reversed()
                 trendCurveView.setDays(chronological)
-                val peak = chronological.maxByOrNull { it.score }
-                if (peak != null) {
-                    tvTrendCurveCallout.text = "Best: ${formatShortDate(peak.dateStr)} (${peak.score}/100)"
+                val peak = chronological.filter { it.score > 0 }.maxByOrNull { it.score }
+                tvTrendCurveCallout.text = if (peak != null) {
+                    "Best day: ${formatShortDate(peak.dateStr)} (${peak.score}/100)"
+                } else {
+                    "Tap any point once activity is recorded to inspect daily scores"
                 }
 
                 eliteAdapter.submitList(dayList)
@@ -652,13 +650,7 @@ class InsightsDashboardActivity : AppCompatActivity() {
         else -> Color.parseColor("#F59E0B")        // Warning Amber
     }
 
-    private fun gradeFor(score: Int): String = when {
-        score >= 90 -> "A"
-        score >= 80 -> "B"
-        score >= 70 -> "C"
-        score >= 60 -> "D"
-        else -> "F"
-    }
+    private fun gradeFor(score: Int): String = DisciplineScoreCalculator.gradeFor(score)
 
     private fun gradeColor(score: Int): Int {
         val colorRes = when {
@@ -766,18 +758,22 @@ class InsightsDashboardActivity : AppCompatActivity() {
             progress = day.score / 100f
         }
 
-        view.findViewById<TextView>(R.id.tvScreenScoreLabel)?.text = "${day.screenScore} / 40"
-        view.findViewById<ProgressBar>(R.id.pbScreenScore)?.progress = (day.screenScore * 100) / 40
+        view.findViewById<TextView>(R.id.tvScreenScoreLabel)?.text = "Study & Focus — ${day.screenScore}/40"
+        view.findViewById<ProgressBar>(R.id.pbScreenScore)?.progress =
+            DisciplineScoreCalculator.progressPercent(day.screenScore, DisciplineScoreCalculator.STUDY_MAX_POINTS)
 
-        view.findViewById<TextView>(R.id.tvStepScoreLabel)?.text = "${day.stepScore} / 35"
-        view.findViewById<ProgressBar>(R.id.pbStepScore)?.progress = (day.stepScore * 100) / 35
+        view.findViewById<TextView>(R.id.tvStepScoreLabel)?.text = "Fitness Tracker — ${day.stepScore}/35"
+        view.findViewById<ProgressBar>(R.id.pbStepScore)?.progress =
+            DisciplineScoreCalculator.progressPercent(day.stepScore, DisciplineScoreCalculator.FITNESS_MAX_POINTS)
 
         if (hasSleep && sleep != null) {
             view.findViewById<TextView>(R.id.tvExerciseScoreLabel)?.text =
-                "Grade ${sleep.grade} (${sleep.qualityScore}/100) · ${day.exerciseScore}/25"
-            view.findViewById<ProgressBar>(R.id.pbExerciseScore)?.progress = sleep.qualityScore.coerceIn(0, 100)
+                "Sleep & Recovery — ${day.exerciseScore}/25 (Grade ${sleep.grade})"
+            view.findViewById<ProgressBar>(R.id.pbExerciseScore)?.progress =
+                DisciplineScoreCalculator.progressPercent(day.exerciseScore, DisciplineScoreCalculator.SLEEP_MAX_POINTS)
         } else {
-            view.findViewById<TextView>(R.id.tvExerciseScoreLabel)?.text = "Pending · —/25"
+            view.findViewById<TextView>(R.id.tvExerciseScoreLabel)?.text =
+                "Sleep & Recovery — Not logged (scaled from 75)"
             view.findViewById<ProgressBar>(R.id.pbExerciseScore)?.progress = 0
         }
 

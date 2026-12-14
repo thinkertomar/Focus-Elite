@@ -248,7 +248,7 @@ async function boot() {
   document.getElementById('global-search').addEventListener('input', e => handleSearch(e.target.value));
   document.addEventListener('keydown', onKeyDown);
   window.addEventListener('resize', onResize);
-  window.addEventListener('online', retryOfflineDiagrams);
+  window.addEventListener('online', () => retryOfflineDiagrams(true));
   onResize();
 }
 
@@ -1175,16 +1175,39 @@ function formatInnerMath(tex) {
   return s;
 }
 
+const MAX_IMG_AUTO_RETRIES = 3;
+
+function sanitizeImgAttrs(attrText) {
+  if (!attrText) return '';
+  return attrText
+    .replace(/\bcrossorigin(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
+    .replace(/\breferrerpolicy(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
+    .replace(/\bonerror(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
+    .replace(/\bonload(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
+    .replace(/\bdata-orig-src(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
+    .trim();
+}
+
+function buildProtectedImgTag(pre, src, post) {
+  const cleanSrc = escapeHtmlAttr(String(src || '').trim());
+  const cleanPre = sanitizeImgAttrs(pre);
+  const cleanPost = sanitizeImgAttrs(post);
+  const extraAttrs = [cleanPre, cleanPost].filter(Boolean).join(' ');
+  return `<img${extraAttrs ? ' ' + extraAttrs : ''} src="${cleanSrc}" data-orig-src="${cleanSrc}" referrerpolicy="no-referrer" decoding="async" onload="handleImgLoad(this)" onerror="handleImgError(this)">`;
+}
+
 function prepareQuestionHtml(raw) {
   if (!raw) return '';
   let html = String(raw);
 
-  // 1. Enhance <img> tags with no-referrer, async decoding, and offline fallback handler.
-  // Omit CORS anonymous attribute because file:// origin WebView requests fail when
-  // cdn.quizrr.in does not emit Access-Control-Allow-Origin headers.
-  html = html.replace(/<img\s+([^>]*?)src=(["'])([^"']+)\2([^>]*)>/gi, (match, pre, q, src, post) => {
-    const cleanSrc = escapeHtmlAttr(src.trim());
-    return `<img ${pre} src="${cleanSrc}" referrerpolicy="no-referrer" decoding="async" onerror="handleImgError(this)" ${post}>`;
+  // 1. Extract and protect every <img> tag BEFORE any math/LaTeX transforms so
+  // underscores in CDN URLs (e.g. ts_eamcet, 99_percentile_module) are never
+  // corrupted into <sub>...</sub> by formatInnerMath().
+  const protectedImgs = [];
+  html = html.replace(/<img\s+([^>]*?)src=(["'])([^"']+)\2([^>]*)>/gi, (_, pre, _q, src, post) => {
+    const idx = protectedImgs.length;
+    protectedImgs.push(buildProtectedImgTag(pre, src, post));
+    return `@@IMGTOKEN${idx}@@`;
   });
 
   // 2. Convert display math $$...$$ and \[...\]
@@ -1202,6 +1225,11 @@ function prepareQuestionHtml(raw) {
 
   // Convert literal \r\n or \n into <br> where appropriate
   html = html.replace(/\r?\n/g, '<br>');
+
+  // 5. Restore protected <img> tags intact
+  if (protectedImgs.length > 0) {
+    html = html.replace(/@@IMGTOKEN(\d+)@@/g, (_, idx) => protectedImgs[Number(idx)] || '');
+  }
   return html;
 }
 
@@ -1213,39 +1241,107 @@ function stripLatexPreview(raw) {
     .trim();
 }
 
+function isEffectiveOnline() {
+  try {
+    if (window.FocusEliteBridge && typeof window.FocusEliteBridge.isDeviceOnline === 'function') {
+      return Boolean(window.FocusEliteBridge.isDeviceOnline());
+    }
+  } catch (_) {}
+  return typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+}
+
+function getDiagramDiagnosticMessage(rawSrc) {
+  try {
+    if (window.FocusEliteBridge && typeof window.FocusEliteBridge.getDiagramDiagnostic === 'function') {
+      const msg = window.FocusEliteBridge.getDiagramDiagnostic(rawSrc || '');
+      if (msg && String(msg).trim()) return String(msg).trim();
+    }
+  } catch (_) {}
+  return isEffectiveOnline()
+    ? 'Question diagram could not be loaded — check connection and tap Retry'
+    : 'Offline — question diagram will load once connected';
+}
+
+function handleImgLoad(imgEl) {
+  if (!imgEl) return;
+  imgEl.dataset.retryCount = '0';
+  imgEl.classList.remove('img-loading');
+}
+
 function handleImgError(imgEl) {
   if (!imgEl || imgEl.dataset.fallbackApplied) return;
   imgEl.dataset.fallbackApplied = '1';
   const rawSrc = imgEl.getAttribute('data-orig-src') || imgEl.getAttribute('src') || '';
+  const attempts = Number(imgEl.dataset.retryCount || '0') || 0;
   const safeSrc = escapeHtmlAttr(rawSrc);
-  const offlineMsg = (typeof navigator !== 'undefined' && navigator.onLine === false)
-    ? 'Offline — Question Diagram will load once connected'
-    : 'Question Diagram could not be loaded';
+  const diagMsg = getDiagramDiagnosticMessage(rawSrc);
+
+  try {
+    if (window.FocusEliteBridge && typeof window.FocusEliteBridge.reportImageError === 'function') {
+      const jsOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      window.FocusEliteBridge.reportImageError(rawSrc, attempts, jsOnline);
+    }
+  } catch (_) {}
+
   const wrapper = document.createElement('div');
   wrapper.className = 'img-offline-fallback';
   wrapper.dataset.origSrc = rawSrc;
-  wrapper.innerHTML = `<span>🖼️ ${offlineMsg}</span>
-    <button class="btn btn-xs btn-primary" type="button" data-retry-src="${safeSrc}" onclick="retryLoadImg(this)">↻ Retry</button>`;
+  wrapper.dataset.retryCount = String(attempts);
+  const retryHint = attempts > 0 ? ` (attempt ${attempts})` : '';
+  wrapper.innerHTML = `
+    <div class="img-fallback-text">
+      <span class="img-fallback-title">Question diagram unavailable${escapeHtml(retryHint)}</span>
+      <span class="img-fallback-detail">${escapeHtml(diagMsg)}</span>
+    </div>
+    <button class="btn btn-xs btn-primary" type="button" data-retry-src="${safeSrc}" onclick="retryLoadImg(this, false)">↻ Retry</button>`;
   imgEl.replaceWith(wrapper);
 }
 
-function retryLoadImg(btnEl) {
-  const wrapper = btnEl.closest('.img-offline-fallback');
-  if (!wrapper) return;
-  const src = wrapper.dataset.origSrc || btnEl.getAttribute('data-retry-src') || '';
+function retryLoadImg(btnEl, isAutoRetry) {
+  const wrapper = btnEl && btnEl.closest ? btnEl.closest('.img-offline-fallback') : null;
+  if (!wrapper || wrapper.dataset.retrying === '1') return;
+
+  const src = wrapper.dataset.origSrc || (btnEl ? btnEl.getAttribute('data-retry-src') : '') || '';
   if (!src) return;
+
+  const prevAttempts = Number(wrapper.dataset.retryCount || '0') || 0;
+  if (isAutoRetry && prevAttempts >= MAX_IMG_AUTO_RETRIES) {
+    return;
+  }
+
+  wrapper.dataset.retrying = '1';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = 'Loading…';
+  }
+
+  const nextAttempt = isAutoRetry ? (prevAttempts + 1) : (prevAttempts + 1);
   const img = document.createElement('img');
+  // Set metadata and handlers BEFORE assigning src so cached/fast failures never race.
+  img.className = 'img-loading';
   img.setAttribute('data-orig-src', src);
-  img.src = src + (src.includes('?') ? '&' : '?') + 't=' + Date.now();
+  img.dataset.retryCount = String(nextAttempt);
   img.setAttribute('referrerpolicy', 'no-referrer');
   img.setAttribute('decoding', 'async');
-  img.onerror = function() { handleImgError(this); };
+  img.onload = function() {
+    handleImgLoad(this);
+  };
+  img.onerror = function() {
+    handleImgError(this);
+  };
+  const sep = src.includes('?') ? '&' : '?';
+  img.src = src + sep + 'retry=' + nextAttempt + '&t=' + Date.now();
   wrapper.replaceWith(img);
 }
 
-function retryOfflineDiagrams() {
-  document.querySelectorAll('.img-offline-fallback button').forEach(btn => retryLoadImg(btn));
+function retryOfflineDiagrams(isAutoRetry) {
+  const auto = isAutoRetry !== false;
+  document.querySelectorAll('.img-offline-fallback button').forEach(btn => retryLoadImg(btn, auto));
 }
+
+window.onNativeNetworkRestored = function() {
+  retryOfflineDiagrams(true);
+};
 
 function exitPracticeSession() {
   if (window.FocusEliteBridge && typeof window.FocusEliteBridge.exitPractice === 'function') {
