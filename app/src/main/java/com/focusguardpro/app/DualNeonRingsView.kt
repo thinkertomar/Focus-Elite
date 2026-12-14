@@ -120,12 +120,22 @@ class DualNeonRingsView @JvmOverloads constructor(
         refreshTelemetryAndSyncHealthConnect(animate = true)
     }
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != View.VISIBLE) {
+            sweepAnimator?.cancel()
+            sweepAnimator = null
+            animProgress = 1f
+        }
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         try {
             context.unregisterReceiver(telemetryReceiver)
         } catch (_: Throwable) {}
         sweepAnimator?.cancel()
+        sweepAnimator = null
         viewScope.coroutineContext.cancelChildren()
     }
 
@@ -213,8 +223,14 @@ class DualNeonRingsView @JvmOverloads constructor(
 
     fun animateSweep() {
         sweepAnimator?.cancel()
+        sweepAnimator = null
+        if (!ValueAnimator.areAnimatorsEnabled() || !isAttachedToWindow) {
+            animProgress = 1f
+            invalidate()
+            return
+        }
         sweepAnimator = ValueAnimator.ofFloat(0.08f, 1f).apply {
-            duration = 700L
+            duration = 650L
             interpolator = DecelerateInterpolator()
             addUpdateListener { animator ->
                 animProgress = animator.animatedValue as Float
@@ -244,12 +260,12 @@ class DualNeonRingsView @JvmOverloads constructor(
         cardBorderPaint.color = skin.borderColor
         canvas.drawRoundRect(cardRect, corner, corner, cardBorderPaint)
 
-        // 2. Compute Ratios
+        // 2. Compute Ratios (never fabricate an arc when actual metric is 0)
         val rawScreenRatio = (screenUsedMinutes.toFloat() / screenBudgetMinutes.toFloat()).coerceIn(0f, 1f)
         val rawStepRatio = (dailySteps.toFloat() / dailyStepGoal.toFloat()).coerceIn(0f, 1f)
 
-        val screenRatio = (rawScreenRatio * animProgress).coerceIn(0.03f, 1f)
-        val stepRatio = (rawStepRatio * animProgress).coerceIn(0.03f, 1f)
+        val screenRatio = if (rawScreenRatio > 0f) (rawScreenRatio * animProgress).coerceIn(0.02f, 1f) else 0f
+        val stepRatio = if (rawStepRatio > 0f) (rawStepRatio * animProgress).coerceIn(0.02f, 1f) else 0f
 
         // Outer Ring Color (Cyan -> Amber -> Coral as screen budget is consumed)
         val outerColor = when {
@@ -282,42 +298,46 @@ class DualNeonRingsView @JvmOverloads constructor(
         canvas.drawArc(innerRect, 0f, 360f, false, trackPaint)
 
         // Draw Outer Ring Halo + Neon Arc (Screen Time vs Budget)
-        val outerSweep = 360f * screenRatio
-        glowPaint.color = outerColor
-        glowPaint.alpha = 65
-        glowPaint.strokeWidth = outerStroke * 1.65f
-        canvas.drawArc(outerRect, -90f, outerSweep, false, glowPaint)
+        if (screenRatio > 0f) {
+            val outerSweep = 360f * screenRatio
+            glowPaint.color = outerColor
+            glowPaint.alpha = 65
+            glowPaint.strokeWidth = outerStroke * 1.65f
+            canvas.drawArc(outerRect, -90f, outerSweep, false, glowPaint)
 
-        ringPaint.color = outerColor
-        ringPaint.alpha = 255
-        ringPaint.strokeWidth = outerStroke
-        canvas.drawArc(outerRect, -90f, outerSweep, false, ringPaint)
+            ringPaint.color = outerColor
+            ringPaint.alpha = 255
+            ringPaint.strokeWidth = outerStroke
+            canvas.drawArc(outerRect, -90f, outerSweep, false, ringPaint)
 
-        // Outer Ring Endpoint Dot
-        val outerEndRad = Math.toRadians((-90f + outerSweep).toDouble())
-        val outerTipX = (cx + outerRadius * cos(outerEndRad)).toFloat()
-        val outerTipY = (cy + outerRadius * sin(outerEndRad)).toFloat()
-        orbPaint.color = Color.WHITE
-        canvas.drawCircle(outerTipX, outerTipY, outerStroke * 0.30f, orbPaint)
+            // Outer Ring Endpoint Dot
+            val outerEndRad = Math.toRadians((-90f + outerSweep).toDouble())
+            val outerTipX = (cx + outerRadius * cos(outerEndRad)).toFloat()
+            val outerTipY = (cy + outerRadius * sin(outerEndRad)).toFloat()
+            orbPaint.color = Color.WHITE
+            canvas.drawCircle(outerTipX, outerTipY, outerStroke * 0.30f, orbPaint)
+        }
 
         // Draw Inner Ring Halo + Neon Arc (Daily Steps vs Target)
-        val innerSweep = 360f * stepRatio
-        glowPaint.color = innerColor
-        glowPaint.alpha = 65
-        glowPaint.strokeWidth = innerStroke * 1.65f
-        canvas.drawArc(innerRect, -90f, innerSweep, false, glowPaint)
+        if (stepRatio > 0f) {
+            val innerSweep = 360f * stepRatio
+            glowPaint.color = innerColor
+            glowPaint.alpha = 65
+            glowPaint.strokeWidth = innerStroke * 1.65f
+            canvas.drawArc(innerRect, -90f, innerSweep, false, glowPaint)
 
-        ringPaint.color = innerColor
-        ringPaint.alpha = 255
-        ringPaint.strokeWidth = innerStroke
-        canvas.drawArc(innerRect, -90f, innerSweep, false, ringPaint)
+            ringPaint.color = innerColor
+            ringPaint.alpha = 255
+            ringPaint.strokeWidth = innerStroke
+            canvas.drawArc(innerRect, -90f, innerSweep, false, ringPaint)
 
-        // Inner Ring Endpoint Dot
-        val innerEndRad = Math.toRadians((-90f + innerSweep).toDouble())
-        val innerTipX = (cx + innerRadius * cos(innerEndRad)).toFloat()
-        val innerTipY = (cy + innerRadius * sin(innerEndRad)).toFloat()
-        orbPaint.color = Color.WHITE
-        canvas.drawCircle(innerTipX, innerTipY, innerStroke * 0.30f, orbPaint)
+            // Inner Ring Endpoint Dot
+            val innerEndRad = Math.toRadians((-90f + innerSweep).toDouble())
+            val innerTipX = (cx + innerRadius * cos(innerEndRad)).toFloat()
+            val innerTipY = (cy + innerRadius * sin(innerEndRad)).toFloat()
+            orbPaint.color = Color.WHITE
+            canvas.drawCircle(innerTipX, innerTipY, innerStroke * 0.30f, orbPaint)
+        }
 
         // 4. Center Ring Readout (Vitality / Balance Percentage)
         val stepPct = (rawStepRatio * 100f).roundToInt()

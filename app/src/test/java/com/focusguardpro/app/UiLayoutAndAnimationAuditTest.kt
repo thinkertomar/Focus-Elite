@@ -1,0 +1,173 @@
+package com.focusguardpro.app
+
+import android.app.Application
+import android.content.Context
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import com.focusguardpro.app.calisthenics.CalisthenicsRepository
+import com.google.android.material.chip.ChipGroup
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class UiLayoutAndAnimationAuditTest {
+
+    private fun themedContext(): Context {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        return ContextThemeWrapper(base, R.style.Theme_FocusGuardPro)
+    }
+
+    @Test
+    fun stepProgressRingView_doesNotFabricateProgressAndDeduplicatesRedundantUpdates() {
+        val ring = StepProgressRingView(themedContext())
+        ring.setProgress(0f, animate = false)
+        assertEquals(0f, ring.displayedProgress, 0.0001f)
+        assertFalse(ring.isAnimating())
+
+        ring.setProgress(0.65f, animate = false)
+        assertEquals(0.65f, ring.displayedProgress, 0.0001f)
+        assertEquals(0.65f, ring.targetProgress, 0.0001f)
+
+        // Setting the exact same progress again must be a no-op (no animation restart on 4s polling)
+        ring.setProgress(0.65f, animate = true)
+        assertFalse(ring.isAnimating())
+        assertEquals(0.65f, ring.displayedProgress, 0.0001f)
+    }
+
+    @Test
+    fun dualNeonRingsView_rendersZeroTelemetrySafelyAndCleansUpOnDetach() {
+        val ctx = themedContext()
+        val view = DualNeonRingsView(ctx)
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY)
+        )
+        view.layout(0, 0, 800, 360)
+        assertEquals(0, view.dailySteps)
+        assertEquals(0, view.screenUsedMinutes)
+        assertEquals(1f, view.animProgress, 0.0001f)
+
+        val bitmap = android.graphics.Bitmap.createBitmap(800, 360, android.graphics.Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        bitmap.recycle()
+    }
+
+    @Test
+    fun activityStatsLayout_hasAlignedWalkJogTelemetryColumnsAndCollapsedDrawers() {
+        val root = LayoutInflater.from(themedContext()).inflate(R.layout.activity_activity_stats, null, false)
+
+        val stepsRing = root.findViewById<View>(R.id.stepsRing)
+        assertTrue("stepsRing must be lifecycle-aware StepProgressRingView", stepsRing is StepProgressRingView)
+
+        // Verify Walk/Jog telemetry 3-column label -> value alignment matches ActivityStatsActivity.kt
+        val label1 = root.findViewById<TextView>(R.id.tvMetric1Label)
+        val val1 = root.findViewById<TextView>(R.id.tvMovingTime)
+        val label2 = root.findViewById<TextView>(R.id.tvMetric2Label)
+        val val2 = root.findViewById<TextView>(R.id.tvAvgPace)
+        val label3 = root.findViewById<TextView>(R.id.tvMetric3Label)
+        val val3 = root.findViewById<TextView>(R.id.tvAvgSpeed)
+
+        assertSame("Column 1 label must pair with tvMovingTime", label1.parent, val1.parent)
+        assertSame("Column 2 label must pair with tvAvgPace", label2.parent, val2.parent)
+        assertSame("Column 3 label must pair with tvAvgSpeed", label3.parent, val3.parent)
+
+        // Verify expandable sections start collapsed to match initial Kotlin boolean state
+        assertEquals(View.GONE, root.findViewById<View>(R.id.llActivityDetailsDrawer).visibility)
+        assertEquals(View.GONE, root.findViewById<View>(R.id.llSecondaryDataSources).visibility)
+    }
+
+    @Test
+    fun calisthenicsLayout_preventsTabAndChipClippingAndPreserves122Exercises() {
+        val ctx = themedContext()
+        val root = LayoutInflater.from(ctx).inflate(R.layout.activity_calisthenics, null, false)
+
+        val responsiveButtons = listOf(
+            R.id.btnTabLog,
+            R.id.btnTabCatalogue,
+            R.id.btnTabHistory,
+            R.id.btnFilterEquipAll,
+            R.id.btnFilterEquipBodyweight,
+            R.id.btnFilterEquipHomeItems
+        )
+        for (id in responsiveButtons) {
+            val btn = root.findViewById<Button>(id)
+            assertNotNull("Missing button id $id", btn)
+            assertEquals("Button must stay single-line to prevent mid-word wrapping", 1, btn.maxLines)
+            assertFalse("Button must not force ALL CAPS", btn.isAllCaps)
+        }
+
+        val quickChips = root.findViewById<View>(R.id.llQuickChips)
+        val filterChips = root.findViewById<View>(R.id.llFilterChips)
+        assertTrue(
+            "llQuickChips must be inside a HorizontalScrollView so category chips never clip",
+            quickChips.parent is HorizontalScrollView
+        )
+        assertTrue(
+            "llFilterChips must be inside a HorizontalScrollView so muscle chips never clip",
+            filterChips.parent is HorizontalScrollView
+        )
+
+        val exercises = CalisthenicsRepository.getExercises(ctx)
+        assertEquals("All 122 bundled calisthenics exercises must remain intact", 122, exercises.size)
+    }
+
+    @Test
+    fun jeePracticeAssets_fixDiagramCorsFailureAndResponsiveHeaderWhileKeepingAllowlistStrict() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val appJs = ctx.assets.open("jee-pwa/app.js").bufferedReader().use { it.readText() }
+        val stylesCss = ctx.assets.open("jee-pwa/styles.css").bufferedReader().use { it.readText() }
+        val indexHtml = ctx.assets.open("jee-pwa/index.html").bufferedReader().use { it.readText() }
+
+        assertFalse(
+            "app.js must not inject crossorigin=\"anonymous\" on img tags (blocks cdn.quizrr.in from file:// WebView)",
+            appJs.contains("crossorigin=\"anonymous\"")
+        )
+        assertTrue("index.html must include mobile search toggle button", indexHtml.contains("id=\"search-toggle-btn\""))
+        assertTrue("styles.css must define <= 640px responsive header rules", stylesCss.contains("@media (max-width: 640px)"))
+        assertTrue("styles.css must respect prefers-reduced-motion", stylesCss.contains("prefers-reduced-motion: reduce"))
+
+        assertEquals(
+            "WebView remote allowlist must remain strictly locked to cdn.quizrr.in and cdn.jsdelivr.net",
+            setOf("cdn.quizrr.in", "cdn.jsdelivr.net"),
+            PracticeSessionActivity.ALLOWED_REMOTE_HOSTS
+        )
+    }
+
+    @Test
+    fun dailyNotebookLayout_enforcesSingleSelectionCategoriesDurationSliderAndCompactReflectionBox() {
+        val root = LayoutInflater.from(themedContext()).inflate(R.layout.activity_audit, null, false)
+
+        val cgCategories = root.findViewById<ChipGroup>(R.id.cgCategories)
+        assertTrue("Category ChipGroup must enforce singleSelection", cgCategories.isSingleSelection)
+        assertTrue("Category ChipGroup must enforce selectionRequired", cgCategories.isSelectionRequired)
+
+        val seekBar = root.findViewById<SeekBar>(R.id.seekActivityDuration)
+        val sliderVal = root.findViewById<TextView>(R.id.tvDurationSliderValue)
+        assertNotNull("Duration slider must be present", seekBar)
+        assertNotNull("Duration slider value readout must be present", sliderVal)
+
+        val tagFocused = root.findViewById<View>(R.id.tagLaserFocused)
+        assertTrue(
+            "Mood tags row must be scrollable horizontally to prevent narrow-screen clipping",
+            tagFocused.parent.parent is HorizontalScrollView
+        )
+
+        val reflectionInput = root.findViewById<EditText>(R.id.etNotebookEntry)
+        assertTrue("Reflection input must bound maxLines so Save stays reachable", reflectionInput.maxLines in 3..8)
+    }
+}

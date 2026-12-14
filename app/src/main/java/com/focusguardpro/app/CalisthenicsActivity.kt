@@ -1,5 +1,6 @@
 package com.focusguardpro.app
 
+import android.animation.ValueAnimator
 import android.graphics.Color
 import android.os.Bundle
 import android.text.Editable
@@ -20,12 +21,15 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.focusguardpro.app.calisthenics.ActiveWorkoutSet
 import com.focusguardpro.app.calisthenics.CalisthenicsCatalogueAdapter
 import com.focusguardpro.app.calisthenics.CalisthenicsExercise
@@ -190,6 +194,7 @@ class CalisthenicsActivity : AppCompatActivity() {
         setupHistoryUi()
         selectTab(0)
         startSessionClock()
+        applySystemInsets()
         UiThemePrefs.applyToActivity(this)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -216,10 +221,44 @@ class CalisthenicsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        cancelCountdownAnimations()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         restTimerJob?.cancel()
+        cancelCountdownAnimations()
+    }
+
+    private fun cancelCountdownAnimations() {
         countdownJob?.cancel()
+        if (::layoutCountdownOverlay.isInitialized) {
+            layoutCountdownOverlay.animate().cancel()
+            layoutCountdownOverlay.visibility = View.GONE
+            layoutCountdownOverlay.alpha = 1f
+        }
+        if (::tvCountdownNumber.isInitialized) {
+            tvCountdownNumber.animate().cancel()
+        }
+        if (::viewCountdownRing.isInitialized) {
+            viewCountdownRing.animate().cancel()
+        }
+    }
+
+    private fun applySystemInsets() {
+        val root = findViewById<View>(R.id.llCalisthenicsRoot) ?: return
+        val baseLeft = root.paddingLeft
+        val baseTop = root.paddingTop
+        val baseRight = root.paddingRight
+        val baseBottom = root.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(baseLeft + bars.left, baseTop + bars.top, baseRight + bars.right, baseBottom + bars.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
     }
 
     // ------------------------------------------------------------------
@@ -391,12 +430,15 @@ class CalisthenicsActivity : AppCompatActivity() {
 
     private fun selectTab(index: Int) {
         val tabs = listOf(btnTabLog, btnTabCatalogue, btnTabHistory)
+        val activeText = ContextCompat.getColor(this, R.color.background_dark)
+        val inactiveText = ContextCompat.getColor(this, R.color.text_secondary)
         tabs.forEachIndexed { i, b ->
             val on = i == index
+            b.backgroundTintList = null
             b.background = ContextCompat.getDrawable(
                 this, if (on) R.drawable.bg_button_primary else R.drawable.bg_button_secondary
             )
-            b.setTextColor(ContextCompat.getColor(this, if (on) R.color.text_primary else R.color.text_secondary))
+            b.setTextColor(if (on) activeText else inactiveText)
         }
         scrollLogWorkout.visibility = if (index == 0) View.VISIBLE else View.GONE
         layoutCatalogue.visibility = if (index == 1) View.VISIBLE else View.GONE
@@ -790,16 +832,21 @@ class CalisthenicsActivity : AppCompatActivity() {
     }
 
     private fun launchWorkoutCountdown(startClockAfter: Boolean) {
-        countdownJob?.cancel()
+        cancelCountdownAnimations()
         val exName = currentExercise?.name?.uppercase(Locale.US) ?: "WORKOUT"
+        val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
         tvCountdownExercise.text = "$exName · GET READY"
-        layoutCountdownOverlay.alpha = 0f
         layoutCountdownOverlay.visibility = View.VISIBLE
-        layoutCountdownOverlay.animate().alpha(1f).setDuration(180L).start()
+        if (animatorsEnabled) {
+            layoutCountdownOverlay.alpha = 0f
+            layoutCountdownOverlay.animate().alpha(1f).setDuration(180L).start()
+        } else {
+            layoutCountdownOverlay.alpha = 1f
+        }
 
         val density = resources.displayMetrics.density
         val steps = listOf(
-            Triple("3", "Get into position", Color.parseColor("#A78BFA")),
+            Triple("3", "Get into position", Color.parseColor("#00B8D4")),
             Triple("2", "Brace your core & focus", Color.parseColor("#38BDF8")),
             Triple("1", "Deep breath — ready...", Color.parseColor("#F59E0B")),
             Triple("GO!", "Let's crush this set!", Color.parseColor("#16D99A"))
@@ -819,28 +866,35 @@ class CalisthenicsActivity : AppCompatActivity() {
                     setStroke((4f * density).toInt(), accentColor)
                 }
 
-                // Punchy spring pop-in animation for each beat
                 tvCountdownNumber.animate().cancel()
-                tvCountdownNumber.scaleX = 0.42f
-                tvCountdownNumber.scaleY = 0.42f
-                tvCountdownNumber.alpha = 0f
-                tvCountdownNumber.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .alpha(1f)
-                    .setDuration(320L)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(2.1f))
-                    .start()
-
                 viewCountdownRing.animate().cancel()
-                viewCountdownRing.scaleX = 0.80f
-                viewCountdownRing.scaleY = 0.80f
-                viewCountdownRing.animate()
-                    .scaleX(1.06f)
-                    .scaleY(1.06f)
-                    .setDuration(380L)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator())
-                    .start()
+                if (animatorsEnabled) {
+                    tvCountdownNumber.scaleX = 0.42f
+                    tvCountdownNumber.scaleY = 0.42f
+                    tvCountdownNumber.alpha = 0f
+                    tvCountdownNumber.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .alpha(1f)
+                        .setDuration(320L)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(2.1f))
+                        .start()
+
+                    viewCountdownRing.scaleX = 0.80f
+                    viewCountdownRing.scaleY = 0.80f
+                    viewCountdownRing.animate()
+                        .scaleX(1.06f)
+                        .scaleY(1.06f)
+                        .setDuration(380L)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .start()
+                } else {
+                    tvCountdownNumber.scaleX = 1f
+                    tvCountdownNumber.scaleY = 1f
+                    tvCountdownNumber.alpha = 1f
+                    viewCountdownRing.scaleX = 1f
+                    viewCountdownRing.scaleY = 1f
+                }
 
                 if (idx < 3) {
                     SensoryFeedbackEngine.restCountdownTick(this@CalisthenicsActivity, 3 - idx)
@@ -851,25 +905,30 @@ class CalisthenicsActivity : AppCompatActivity() {
                 }
             }
 
-            layoutCountdownOverlay.animate()
-                .alpha(0f)
-                .setDuration(220L)
-                .withEndAction {
-                    layoutCountdownOverlay.visibility = View.GONE
-                    layoutCountdownOverlay.alpha = 1f
-                    if (startClockAfter) {
-                        ensureWorkoutClockRunning()
+            if (animatorsEnabled) {
+                layoutCountdownOverlay.animate()
+                    .alpha(0f)
+                    .setDuration(220L)
+                    .withEndAction {
+                        layoutCountdownOverlay.visibility = View.GONE
+                        layoutCountdownOverlay.alpha = 1f
+                        if (startClockAfter) {
+                            ensureWorkoutClockRunning()
+                        }
                     }
+                    .start()
+            } else {
+                layoutCountdownOverlay.visibility = View.GONE
+                layoutCountdownOverlay.alpha = 1f
+                if (startClockAfter) {
+                    ensureWorkoutClockRunning()
                 }
-                .start()
+            }
         }
     }
 
     private fun skipWorkoutCountdown() {
-        countdownJob?.cancel()
-        layoutCountdownOverlay.animate().cancel()
-        layoutCountdownOverlay.visibility = View.GONE
-        layoutCountdownOverlay.alpha = 1f
+        cancelCountdownAnimations()
         ensureWorkoutClockRunning()
     }
 
@@ -980,7 +1039,7 @@ class CalisthenicsActivity : AppCompatActivity() {
         val add = TextView(this).apply {
             text = "+ Add exercise"
             textSize = 12f
-            setTextColor(Color.parseColor("#8E87FF"))
+            setTextColor(Color.parseColor("#00B8D4"))
             background = ContextCompat.getDrawable(this@CalisthenicsActivity, R.drawable.bg_chip_off)
             setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
@@ -1127,6 +1186,7 @@ class CalisthenicsActivity : AppCompatActivity() {
 
     private fun setupCatalogueUi() {
         rvCatalogue.layoutManager = LinearLayoutManager(this)
+        (rvCatalogue.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         catalogueAdapter = CalisthenicsCatalogueAdapter(
             exercises = emptyList(),
             isFavorite = { id -> CalisthenicsPrefs.isFavorite(this, id) },
@@ -1141,7 +1201,7 @@ class CalisthenicsActivity : AppCompatActivity() {
 
         setupQuickChips()
         setupMuscleChips()
-        filterCatalogue()
+        setEquipmentFilter("All")
 
         etSearchExercises.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -1158,9 +1218,7 @@ class CalisthenicsActivity : AppCompatActivity() {
 
     private fun setEquipmentFilter(filter: String) {
         activeEquipmentFilter = filter
-        val on = ContextCompat.getDrawable(this, R.drawable.bg_button_primary)
-        val off = ContextCompat.getDrawable(this, R.drawable.bg_button_secondary)
-        val onText = ContextCompat.getColor(this, R.color.text_primary)
+        val onText = ContextCompat.getColor(this, R.color.background_dark)
         val offText = ContextCompat.getColor(this, R.color.text_secondary)
 
         listOf(
@@ -1168,8 +1226,13 @@ class CalisthenicsActivity : AppCompatActivity() {
             btnFilterEquipBodyweight to "Bodyweight",
             btnFilterEquipHomeItems to "Home Items"
         ).forEach { (btn, key) ->
-            btn.background = if (filter == key) on else off
-            btn.setTextColor(if (filter == key) onText else offText)
+            val isOn = filter == key
+            btn.backgroundTintList = null
+            btn.background = ContextCompat.getDrawable(
+                this,
+                if (isOn) R.drawable.bg_button_primary else R.drawable.bg_button_secondary
+            )
+            btn.setTextColor(if (isOn) onText else offText)
         }
         filterCatalogue()
     }

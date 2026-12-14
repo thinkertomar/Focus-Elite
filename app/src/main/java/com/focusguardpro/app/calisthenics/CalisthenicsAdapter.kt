@@ -21,7 +21,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private const val ACCENT = "#6C63FF"
+private const val ACCENT = "#00B8D4"
 
 fun formatInstructions(steps: List<String>): CharSequence {
     if (steps.isEmpty()) {
@@ -126,6 +126,14 @@ class CalisthenicsCatalogueAdapter(
         holder.bind(exercises[position])
     }
 
+    override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.contains(PAYLOAD_EXPAND_TOGGLE)) {
+            holder.bindExpandedState(exercises[position])
+        } else {
+            super.onBindViewHolder(holder, position, payloads)
+        }
+    }
+
     override fun getItemCount(): Int = exercises.size
 
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
@@ -166,6 +174,20 @@ class CalisthenicsCatalogueAdapter(
                 renderFavorite(isFavorite(ex.id))
             }
 
+            bindExpandedState(ex)
+
+            layoutInstructionsToggle.setOnClickListener {
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    if (!expandedIds.add(ex.id)) expandedIds.remove(ex.id)
+                    notifyItemChanged(pos, PAYLOAD_EXPAND_TOGGLE)
+                }
+            }
+
+            btnSelect.setOnClickListener { onSelectExercise(ex) }
+        }
+
+        fun bindExpandedState(ex: CalisthenicsExercise) {
             val expanded = expandedIds.contains(ex.id)
             tvInstructionsBody.visibility = if (expanded) View.VISIBLE else View.GONE
             tvChevron.text = if (expanded) "▲" else "▼"
@@ -177,17 +199,8 @@ class CalisthenicsCatalogueAdapter(
                 demoView.bind(ex.images)
             } else {
                 demoView.bind(emptyList())
+                demoView.visibility = View.GONE
             }
-
-            layoutInstructionsToggle.setOnClickListener {
-                val pos = bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) {
-                    if (!expandedIds.add(ex.id)) expandedIds.remove(ex.id)
-                    notifyItemChanged(pos)
-                }
-            }
-
-            btnSelect.setOnClickListener { onSelectExercise(ex) }
         }
 
         private fun renderFavorite(fav: Boolean) {
@@ -198,6 +211,7 @@ class CalisthenicsCatalogueAdapter(
 
     companion object {
         private const val THUMB_PX = 240
+        private const val PAYLOAD_EXPAND_TOGGLE = "expand_toggle"
     }
 }
 

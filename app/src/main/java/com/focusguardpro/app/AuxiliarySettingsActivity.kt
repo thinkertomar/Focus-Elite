@@ -91,6 +91,12 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
         renderActiveTab()
     }
 
+    override fun onStop() {
+        breathAnimator?.cancel()
+        treeGrowthAnimator?.cancel()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         breathAnimator?.cancel()
         treeGrowthAnimator?.cancel()
@@ -131,12 +137,17 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
             )
             setBackgroundColor(palette.backgroundColor)
         }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
 
         // Top App Bar
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16f), dp(28f), dp(16f), dp(10f))
+            setPadding(dp(16f), dp(12f), dp(16f), dp(10f))
         }
 
         val backBtn = TextView(this).apply {
@@ -3157,6 +3168,10 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
 
     private fun startBreathingAnimation(orbView: NeuroBreathOrbView) {
         breathAnimator?.cancel()
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            orbView.setPhase(0.5f, "INHALE 4s · HOLD 4s · EXHALE 4s")
+            return
+        }
         breathAnimator = ValueAnimator.ofFloat(0f, 16f).apply {
             duration = 16000L
             repeatCount = ValueAnimator.INFINITE

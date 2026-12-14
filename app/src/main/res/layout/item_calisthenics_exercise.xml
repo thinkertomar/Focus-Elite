@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="8dp"
+    android:layout_marginBottom="10dp"
     android:background="@drawable/bg_card"
     android:orientation="vertical"
     android:padding="12dp">
@@ -14,9 +14,9 @@
         android:orientation="horizontal">
 
         <FrameLayout
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:layout_marginEnd="10dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:layout_marginEnd="12dp"
             android:background="@drawable/bg_exercise_thumb">
 
             <ImageView
@@ -32,6 +32,7 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:textColor="@color/text_primary"
+                android:textSize="18sp"
                 android:textStyle="bold" />
         </FrameLayout>
 
@@ -43,22 +44,28 @@
 
             <TextView
                 android:id="@+id/tvExerciseName"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvMetaLine"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="2"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
                 android:orientation="horizontal">
 
                 <TextView
@@ -66,33 +73,42 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_chip_off"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="3dp"
                     android:textColor="@color/improve_blue"
-                    android:textSize="11sp" />
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvEquipmentBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chip_off"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="3dp"
                     android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
         <TextView
             android:id="@+id/tvFavorite"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:padding="8dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="Toggle favourite"
+            android:gravity="center"
             android:text="☆"
             android:textColor="@color/improve_blue"
-            android:textSize="18sp" />
+            android:textSize="20sp" />
     </LinearLayout>
 
     <com.focusguardpro.app.calisthenics.ExerciseDemoView
         android:id="@+id/demoViewItem"
         android:layout_width="match_parent"
-        android:layout_height="140dp"
-        android:layout_marginTop="8dp"
+        android:layout_height="156dp"
+        android:layout_marginTop="10dp"
         android:visibility="gone" />
 
     <LinearLayout
@@ -100,7 +116,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:orientation="horizontal">
+        android:gravity="center_vertical"
+        android:minHeight="40dp"
+        android:orientation="horizontal"
+        android:paddingVertical="6dp">
 
         <TextView
             android:id="@+id/tvToggleInstructions"
@@ -109,12 +128,14 @@
             android:layout_weight="1"
             android:text="Instructions"
             android:textColor="@color/improve_blue"
-            android:textSize="12sp" />
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvInstructionsChevron"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:paddingHorizontal="6dp"
             android:text="▼"
             android:textColor="@color/text_secondary" />
     </LinearLayout>
@@ -123,14 +144,23 @@
         android:id="@+id/tvInstructionsBody"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="4dp"
+        android:lineSpacingExtra="3dp"
         android:textColor="@color/text_secondary"
-        android:textSize="12sp"
+        android:textSize="12.5sp"
         android:visibility="gone" />
 
-    <Button
+    <androidx.appcompat.widget.AppCompatButton
         android:id="@+id/btnSelectExercise"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="Select Exercise" />
+        android:layout_height="42dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_button_primary"
+        android:minHeight="42dp"
+        android:text="Select Exercise"
+        android:textAllCaps="false"
+        android:textColor="@color/background_dark"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 </LinearLayout>

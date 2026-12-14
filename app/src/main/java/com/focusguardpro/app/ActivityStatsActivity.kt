@@ -20,10 +20,13 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import android.animation.ValueAnimator
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
 import com.focusguardpro.app.db.AppDatabase
@@ -47,7 +50,7 @@ class ActivityStatsActivity : AppCompatActivity() {
     private lateinit var tvLatestWorkoutSummary: TextView
     private lateinit var tvToggleWorkoutHistory: TextView
     private lateinit var tvWeight: TextView
-    private lateinit var stepsRing: RingProgressView
+    private lateinit var stepsRing: StepProgressRingView
     private lateinit var tvSensorStatusPill: TextView
     private lateinit var tvHeroGoalPercent: TextView
     private lateinit var tvHeroRemainingSteps: TextView
@@ -193,6 +196,24 @@ class ActivityStatsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_activity_stats)
 
+        findViewById<View>(R.id.llPhysicalActivityContent)?.let { content ->
+            val d = resources.displayMetrics.density
+            val baseStart = (16 * d).toInt()
+            val baseTop = (12 * d).toInt()
+            val baseEnd = (16 * d).toInt()
+            val baseBottom = (32 * d).toInt()
+            ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                view.setPadding(
+                    baseStart + bars.left,
+                    baseTop + bars.top,
+                    baseEnd + bars.right,
+                    baseBottom + bars.bottom
+                )
+                insets
+            }
+        }
+
         stepsRing = findViewById(R.id.stepsRing)
         stepsRing.ringColor = Color.parseColor("#16D99A") // Refined Emerald Green
 
@@ -275,9 +296,11 @@ class ActivityStatsActivity : AppCompatActivity() {
         val toggleDetailsAction: (View) -> Unit = { v ->
             SensoryFeedbackEngine.tap(this, v)
             isDetailsExpanded = !isDetailsExpanded
-            try {
-                android.transition.TransitionManager.beginDelayedTransition(cardStravaTelemetry)
-            } catch (_: Throwable) {}
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                try {
+                    android.transition.TransitionManager.beginDelayedTransition(cardStravaTelemetry)
+                } catch (_: Throwable) {}
+            }
             llActivityDetailsDrawer.visibility = if (isDetailsExpanded) View.VISIBLE else View.GONE
             findViewById<TextView>(R.id.tvOpenFullPaceHistory)?.text =
                 if (isDetailsExpanded) "Hide ⌃" else "Details ⌄"
@@ -413,6 +436,9 @@ class ActivityStatsActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         refreshJob?.cancel()
+        try {
+            android.transition.TransitionManager.endTransitions(cardStravaTelemetry)
+        } catch (_: Throwable) {}
         if (isLocalSensorRegistered) {
             try {
                 sensorManager?.unregisterListener(localStepListener)
@@ -482,28 +508,33 @@ class ActivityStatsActivity : AppCompatActivity() {
 
     private fun updateSensorStatusUi(hasPerm: Boolean) {
         val btn = findViewById<Button>(R.id.grantActivityPermissionButton)
+        val listenerActive = isLocalSensorRegistered || WatchdogService.isStepSensorListening
         when {
             !isHardwareSensorAvailable -> {
                 btn?.visibility = View.GONE
                 tvSensorStatusPill.text = "○ Sensor Unavailable"
                 tvSensorStatusPill.setTextColor(Color.parseColor("#8995A3"))
             }
-            hasPerm -> {
+            !hasPerm -> {
+                btn?.visibility = View.VISIBLE
+                tvSensorStatusPill.text = "⚠ Enable Sensor"
+                tvSensorStatusPill.setTextColor(Color.parseColor("#F59E0B"))
+            }
+            listenerActive -> {
                 btn?.visibility = View.GONE
                 tvSensorStatusPill.text = "● Sensor Active"
                 tvSensorStatusPill.setTextColor(Color.parseColor("#16D99A"))
             }
             else -> {
-                btn?.visibility = View.VISIBLE
-                tvSensorStatusPill.text = "⚠ Enable Sensor"
-                tvSensorStatusPill.setTextColor(Color.parseColor("#F59E0B"))
+                btn?.visibility = View.GONE
+                tvSensorStatusPill.text = "◐ Sensor Idle"
+                tvSensorStatusPill.setTextColor(Color.parseColor("#38BDF8"))
             }
         }
     }
 
     private fun registerStepDetectorIfPermitted() {
         val hasPerm = hasActivityRecognitionPermission()
-        updateSensorStatusUi(hasPerm)
 
         if (isHardwareSensorAvailable && hasPerm && !isLocalSensorRegistered) {
             try {
@@ -512,16 +543,25 @@ class ActivityStatsActivity : AppCompatActivity() {
                 val stepCounter = sm?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
                 if (sm != null) {
                     if (stepDetector != null) {
-                        sm.registerListener(localStepListener, stepDetector, SensorManager.SENSOR_DELAY_NORMAL)
-                        isLocalSensorRegistered = true
+                        isLocalSensorRegistered = sm.registerListener(
+                            localStepListener,
+                            stepDetector,
+                            SensorManager.SENSOR_DELAY_NORMAL
+                        )
                     } else if (stepCounter != null) {
-                        sm.registerListener(localStepListener, stepCounter, SensorManager.SENSOR_DELAY_NORMAL)
-                        isLocalSensorRegistered = true
+                        isLocalSensorRegistered = sm.registerListener(
+                            localStepListener,
+                            stepCounter,
+                            SensorManager.SENSOR_DELAY_NORMAL
+                        )
                     }
                     sensorManager = sm
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                isLocalSensorRegistered = false
+            }
         }
+        updateSensorStatusUi(hasPerm)
     }
 
     private fun promptOutdoorGpsPermission() {
@@ -713,13 +753,13 @@ class ActivityStatsActivity : AppCompatActivity() {
             tvDistanceSub.text = "Hourly windows & pace"
         }
 
-        findViewById<TextView>(R.id.tvCalories)?.text = formatSteps(telemetry.totalCaloriesKcal)
+        findViewById<TextView>(R.id.tvCalories)?.text = "${formatSteps(telemetry.totalCaloriesKcal)} kcal"
         findViewById<ProgressBar>(R.id.pbCalories)?.progress =
             ((telemetry.totalCaloriesKcal * 100) / calGoal).coerceIn(0, 100)
 
-        findViewById<TextView>(R.id.tvDistance)?.text = String.format(Locale.US, "%.2f", telemetry.totalDistanceKm)
+        findViewById<TextView>(R.id.tvDistance)?.text = String.format(Locale.US, "%.2f km", telemetry.totalDistanceKm)
 
-        findViewById<TextView>(R.id.tvMoveMin)?.text = telemetry.totalMoveMinutes.toString()
+        findViewById<TextView>(R.id.tvMoveMin)?.text = "${telemetry.totalMoveMinutes} min"
         findViewById<ProgressBar>(R.id.pbMoveMin)?.progress =
             ((telemetry.totalMoveMinutes * 100) / moveGoal).coerceIn(0, 100)
 

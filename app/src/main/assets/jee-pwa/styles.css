@@ -98,11 +98,13 @@ input { font-family: var(--font); }
 
 .header-search {
   flex: 1;
+  min-width: 0;
   position: relative;
   max-width: 340px;
 }
 .header-search input {
   width: 100%;
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text);
@@ -125,6 +127,7 @@ input { font-family: var(--font); }
 }
 
 .header-right { display: flex; gap: 8px; align-items: center; margin-left: auto; flex-shrink: 0; }
+.mobile-search-toggle { display: none; }
 .icon-btn {
   width: 34px; height: 34px;
   background: var(--surface);
@@ -742,15 +745,85 @@ input { font-family: var(--font); }
   }
   .sidebar.open { transform: translateX(0); }
   .sidebar-overlay.visible { display: block; }
-  .questions-wrap { padding: 12px 14px; }
-  .ch-header { padding: 10px 14px; }
+  .questions-wrap { padding: 12px 14px max(28px, env(safe-area-inset-bottom)); }
+  .ch-header { padding: 10px 14px; flex-wrap: wrap; gap: 8px; }
   .filter-bar { padding: 8px 14px; }
   .stats-strip { padding: 10px 14px; }
   .logo span { display: none; }
+  .pg-section { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+}
+
+@media (max-width: 640px) {
+  .header {
+    height: auto;
+    min-height: var(--header-h);
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .hamburger {
+    width: 34px;
+    height: 34px;
+  }
+  .logo {
+    font-size: 0.92rem;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobile-search-toggle {
+    display: flex;
+  }
+  .header-search {
+    display: none;
+    order: 10;
+    flex: 1 0 100%;
+    max-width: none;
+    margin-top: 2px;
+  }
+  .header-search.mobile-open {
+    display: block;
+  }
+  .header-right {
+    gap: 5px;
+  }
+  .icon-btn {
+    width: 32px;
+    height: 32px;
+    font-size: 0.88rem;
+  }
+  .exit-btn {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+  .welcome-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .wc {
+    padding: 10px 8px;
+  }
+  .wc-num {
+    font-size: 1.25rem;
+  }
+  .timer-banner {
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }
 
 @media (min-width: 769px) {
   .hamburger { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ── PRINT / EXPORT ── */

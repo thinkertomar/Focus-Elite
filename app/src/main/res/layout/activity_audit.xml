@@ -1,18 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/scrollAuditRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/background_dark"
+    android:clipToPadding="false"
     android:fillViewport="true"
     tools:viewBindingIgnore="true">
 
     <LinearLayout
+        android:id="@+id/llAuditContent"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingHorizontal="16dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="36dp">
 
+        <!-- Header + Day Navigator -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -23,8 +30,10 @@
             <TextView
                 android:id="@+id/auditBackButton"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:padding="8dp"
+                android:layout_height="48dp"
+                android:gravity="center_vertical"
+                android:minWidth="48dp"
+                android:paddingHorizontal="8dp"
                 android:text="← Back"
                 android:textColor="@color/improve_blue"
                 android:textSize="15sp"
@@ -32,32 +41,39 @@
 
             <TextView
                 android:id="@+id/btnPrevDay"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:padding="8dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="Previous day"
+                android:gravity="center"
                 android:text="◀"
-                android:textColor="@color/text_primary" />
+                android:textColor="@color/text_primary"
+                android:textSize="16sp" />
 
             <TextView
                 android:id="@+id/tvAuditDate"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
                 android:gravity="center"
+                android:maxLines="1"
                 android:text="Today"
                 android:textColor="@color/text_primary"
-                android:textSize="16sp"
+                android:textSize="15.5sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnNextDay"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:padding="8dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="Next day"
+                android:gravity="center"
                 android:text="▶"
-                android:textColor="@color/text_primary" />
+                android:textColor="@color/text_primary"
+                android:textSize="16sp" />
         </LinearLayout>
 
+        <!-- Smart Sleep & Recovery Card (shown programmatically when sleep analysis renders) -->
         <LinearLayout
             android:id="@+id/cardMorningSleep"
             android:layout_width="match_parent"
@@ -83,6 +99,7 @@
                 android:text="Confirm Sleep" />
         </LinearLayout>
 
+        <!-- Offline Activity Logger Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -95,25 +112,34 @@
                 android:id="@+id/tvTimelineSummary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_marginBottom="10dp"
+                android:lineSpacingExtra="2dp"
                 android:text="Daily Timeline"
                 android:textColor="@color/text_primary"
+                android:textSize="13.5sp"
                 android:textStyle="bold" />
 
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/cgCategories"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="6dp"
+                app:chipSpacingVertical="6dp"
+                app:selectionRequired="true"
+                app:singleSelection="true">
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipStudy"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checkable="true"
+                    android:checked="true"
                     android:text="Study" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWorkout"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checkable="true"
@@ -121,6 +147,7 @@
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipSleep"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checkable="true"
@@ -128,6 +155,7 @@
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFood"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checkable="true"
@@ -135,6 +163,7 @@
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipBreak"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checkable="true"
@@ -142,6 +171,7 @@
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipChores"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checkable="true"
@@ -149,6 +179,7 @@
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipDistract"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checkable="true"
@@ -156,6 +187,7 @@
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipIgnore"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checkable="true"
@@ -163,91 +195,174 @@
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipOther"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checkable="true"
                     android:text="Other" />
             </com.google.android.material.chip.ChipGroup>
 
+            <!-- Styled Quick Duration Pills -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="12dp"
                 android:orientation="horizontal">
 
                 <TextView
                     android:id="@+id/btnQuick15"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:padding="8dp"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_chip_off"
+                    android:gravity="center"
                     android:text="15m"
-                    android:textColor="@color/improve_blue" />
+                    android:textColor="@color/improve_blue"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnQuick30"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:padding="8dp"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_chip_off"
+                    android:gravity="center"
                     android:text="30m"
-                    android:textColor="@color/improve_blue" />
+                    android:textColor="@color/improve_blue"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnQuick45"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:padding="8dp"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_chip_off"
+                    android:gravity="center"
                     android:text="45m"
-                    android:textColor="@color/improve_blue" />
+                    android:textColor="@color/improve_blue"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnQuick60"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:padding="8dp"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_chip_off"
+                    android:gravity="center"
                     android:text="60m"
-                    android:textColor="@color/improve_blue" />
+                    android:textColor="@color/improve_blue"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnAbhiTime"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_chip_off"
+                    android:gravity="center"
+                    android:text="Now"
+                    android:textColor="@color/success_green"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Duration Slider + Live Value Readout -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Duration"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvDurationSliderValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:padding="8dp"
-                    android:text="Now"
-                    android:textColor="@color/success_green" />
+                    android:text="30 min"
+                    android:textColor="@color/accent_purple"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
             </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/seekActivityDuration"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="8dp"
+                android:max="48"
+                android:progress="6"
+                android:progressTint="@color/accent_purple"
+                android:thumbTint="@color/accent_purple" />
 
             <EditText
                 android:id="@+id/etActivityDuration"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="46dp"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/bg_chip_off"
                 android:hint="Duration (minutes)"
                 android:inputType="number"
+                android:maxLines="1"
+                android:paddingHorizontal="12dp"
                 android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_secondary" />
+                android:textColorHint="@color/text_secondary"
+                android:textSize="14sp" />
 
             <EditText
                 android:id="@+id/etActivityNote"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="Activity note"
+                android:layout_height="46dp"
+                android:background="@drawable/bg_chip_off"
+                android:hint="Activity note (optional)"
+                android:imeOptions="actionDone"
+                android:inputType="textCapSentences"
+                android:maxLines="1"
+                android:paddingHorizontal="12dp"
                 android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_secondary" />
+                android:textColorHint="@color/text_secondary"
+                android:textSize="14sp" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnAddActivity"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Add Activity" />
+                android:layout_height="46dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_button_primary"
+                android:minHeight="46dp"
+                android:text="Add Activity"
+                android:textAllCaps="false"
+                android:textColor="@color/background_dark"
+                android:textSize="14sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/tvNoActivitiesYet"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:paddingHorizontal="4dp"
             android:paddingVertical="8dp"
             android:text="No activities logged yet."
-            android:textColor="@color/text_secondary" />
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
 
         <LinearLayout
             android:id="@+id/llLoggedActivitiesList"
@@ -256,6 +371,7 @@
             android:layout_marginBottom="12dp"
             android:orientation="vertical" />
 
+        <!-- Daily Reflection Editor Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -264,79 +380,127 @@
             android:orientation="vertical"
             android:padding="14dp">
 
-            <LinearLayout
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:layout_marginBottom="8dp"
+                android:text="Daily Reflection"
+                android:textColor="@color/text_primary"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/tagLaserFocused"
+            <HorizontalScrollView
+                android:id="@+id/scrollMoodTags"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:scrollbars="none">
+
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:padding="6dp"
-                    android:text="Laser Focused"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/tagProductive"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:padding="6dp"
-                    android:text="Productive"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    <TextView
+                        android:id="@+id/tagLaserFocused"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_chip_off"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Laser Focused"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/tagDistracted"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:padding="6dp"
-                    android:text="Distracted"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    <TextView
+                        android:id="@+id/tagProductive"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_chip_off"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Productive"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/tagRestDay"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:padding="6dp"
-                    android:text="Rest Day"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-            </LinearLayout>
+                    <TextView
+                        android:id="@+id/tagDistracted"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_chip_off"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Distracted"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tagRestDay"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:background="@drawable/bg_chip_off"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Rest Day"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </HorizontalScrollView>
 
             <EditText
                 android:id="@+id/etNotebookEntry"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minLines="4"
-                android:gravity="top"
+                android:background="@drawable/bg_chip_off"
+                android:gravity="top|start"
                 android:hint="Write your daily reflection…"
+                android:inputType="textCapSentences|textMultiLine"
+                android:maxLines="6"
+                android:minLines="3"
+                android:overScrollMode="always"
+                android:padding="12dp"
+                android:scrollbars="vertical"
                 android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_secondary" />
+                android:textColorHint="@color/text_secondary"
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/tvNotebookStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="6dp"
+                android:textColor="@color/success_green"
+                android:textSize="12sp"
+                android:visibility="gone" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnSaveNotebook"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Save Reflection" />
+                android:layout_height="46dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_button_primary"
+                android:minHeight="46dp"
+                android:text="Save Reflection"
+                android:textAllCaps="false"
+                android:textColor="@color/background_dark"
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvRecentReflectionsContent"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="12dp"
+                android:lineSpacingExtra="3dp"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:textSize="12.5sp" />
         </LinearLayout>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

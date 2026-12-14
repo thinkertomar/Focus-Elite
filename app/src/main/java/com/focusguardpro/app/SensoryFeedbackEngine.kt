@@ -122,6 +122,11 @@ object SensoryFeedbackEngine {
     fun animateBounce(view: View, peakScale: Float = 1.07f) {
         try {
             view.animate().cancel()
+            if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                view.scaleX = 1f
+                view.scaleY = 1f
+                return
+            }
             view.animate()
                 .scaleX(peakScale)
                 .scaleY(peakScale)
@@ -140,6 +145,12 @@ object SensoryFeedbackEngine {
 
     fun animateFadeSlideIn(view: View, offsetYDp: Float = 10f) {
         try {
+            view.animate().cancel()
+            if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                view.alpha = 1f
+                view.translationY = 0f
+                return
+            }
             val density = view.resources.displayMetrics.density
             view.alpha = 0f
             view.translationY = offsetYDp * density

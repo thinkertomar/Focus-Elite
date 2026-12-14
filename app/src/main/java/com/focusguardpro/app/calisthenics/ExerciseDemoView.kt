@@ -136,7 +136,12 @@ class ExerciseDemoView @JvmOverloads constructor(
     private fun showFrame(end: Boolean) {
         showingEnd = end
         frameEnd.animate().cancel()
-        frameEnd.animate().alpha(if (end) 1f else 0f).setDuration(FADE_MS).start()
+        val targetAlpha = if (end) 1f else 0f
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            frameEnd.animate().alpha(targetAlpha).setDuration(FADE_MS).start()
+        } else {
+            frameEnd.alpha = targetAlpha
+        }
         updateLabel()
     }
 
@@ -160,6 +165,7 @@ class ExerciseDemoView @JvmOverloads constructor(
     private fun stopLoop() {
         loopRunning = false
         uiHandler.removeCallbacks(tick)
+        frameEnd.animate().cancel()
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {

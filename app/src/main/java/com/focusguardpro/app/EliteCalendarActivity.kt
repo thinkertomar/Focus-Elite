@@ -355,9 +355,14 @@ class EliteCalendarActivity : AppCompatActivity(), SelfThemedDisciplineActivity 
         if (viewMode == mode) return
         viewMode = mode
         updateModeButtonsStyle()
-        mainCalendarContent.alpha = 0.25f
+        mainCalendarContent.animate().cancel()
         renderActiveCalendarView()
-        mainCalendarContent.animate().alpha(1f).setDuration(150L).start()
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            mainCalendarContent.alpha = 0.25f
+            mainCalendarContent.animate().alpha(1f).setDuration(150L).start()
+        } else {
+            mainCalendarContent.alpha = 1f
+        }
     }
 
     private fun jumpToToday() {

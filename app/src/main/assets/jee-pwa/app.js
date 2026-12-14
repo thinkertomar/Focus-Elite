@@ -248,7 +248,23 @@ async function boot() {
   document.getElementById('global-search').addEventListener('input', e => handleSearch(e.target.value));
   document.addEventListener('keydown', onKeyDown);
   window.addEventListener('resize', onResize);
+  window.addEventListener('online', retryOfflineDiagrams);
   onResize();
+}
+
+function toggleMobileSearch(forceOpen) {
+  const wrap = document.getElementById('header-search-wrap');
+  const btn = document.getElementById('search-toggle-btn');
+  const input = document.getElementById('global-search');
+  if (!wrap) return;
+  const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : !wrap.classList.contains('mobile-open');
+  wrap.classList.toggle('mobile-open', shouldOpen);
+  if (btn) btn.classList.toggle('active', shouldOpen);
+  if (shouldOpen && input) {
+    setTimeout(() => input.focus(), 40);
+  } else if (!shouldOpen && input && !input.value.trim()) {
+    input.blur();
+  }
 }
 
 // ─── THEME ───────────────────────────────────────────────────────────────────
@@ -1163,10 +1179,12 @@ function prepareQuestionHtml(raw) {
   if (!raw) return '';
   let html = String(raw);
 
-  // 1. Enhance <img> tags with no-referrer, lazy load, and offline fallback handler
+  // 1. Enhance <img> tags with no-referrer, async decoding, and offline fallback handler.
+  // Omit CORS anonymous attribute because file:// origin WebView requests fail when
+  // cdn.quizrr.in does not emit Access-Control-Allow-Origin headers.
   html = html.replace(/<img\s+([^>]*?)src=(["'])([^"']+)\2([^>]*)>/gi, (match, pre, q, src, post) => {
-    const cleanSrc = src.trim();
-    return `<img ${pre} src="${cleanSrc}" referrerpolicy="no-referrer" crossorigin="anonymous" onerror="handleImgError(this)" ${post}>`;
+    const cleanSrc = escapeHtmlAttr(src.trim());
+    return `<img ${pre} src="${cleanSrc}" referrerpolicy="no-referrer" decoding="async" onerror="handleImgError(this)" ${post}>`;
   });
 
   // 2. Convert display math $$...$$ and \[...\]
@@ -1198,22 +1216,35 @@ function stripLatexPreview(raw) {
 function handleImgError(imgEl) {
   if (!imgEl || imgEl.dataset.fallbackApplied) return;
   imgEl.dataset.fallbackApplied = '1';
-  const src = imgEl.getAttribute('src') || '';
+  const rawSrc = imgEl.getAttribute('data-orig-src') || imgEl.getAttribute('src') || '';
+  const safeSrc = escapeHtmlAttr(rawSrc);
+  const offlineMsg = (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ? 'Offline — Question Diagram will load once connected'
+    : 'Question Diagram could not be loaded';
   const wrapper = document.createElement('div');
   wrapper.className = 'img-offline-fallback';
-  wrapper.innerHTML = `<span>🖼️ Question Diagram (Connect to Internet &amp; tap Retry)</span>
-    <button class="btn btn-xs btn-primary" onclick="retryLoadImg(this, '${src.replace(/'/g, "\\'")}')">↻ Retry</button>`;
+  wrapper.dataset.origSrc = rawSrc;
+  wrapper.innerHTML = `<span>🖼️ ${offlineMsg}</span>
+    <button class="btn btn-xs btn-primary" type="button" data-retry-src="${safeSrc}" onclick="retryLoadImg(this)">↻ Retry</button>`;
   imgEl.replaceWith(wrapper);
 }
 
-function retryLoadImg(btnEl, src) {
+function retryLoadImg(btnEl) {
   const wrapper = btnEl.closest('.img-offline-fallback');
   if (!wrapper) return;
+  const src = wrapper.dataset.origSrc || btnEl.getAttribute('data-retry-src') || '';
+  if (!src) return;
   const img = document.createElement('img');
+  img.setAttribute('data-orig-src', src);
   img.src = src + (src.includes('?') ? '&' : '?') + 't=' + Date.now();
   img.setAttribute('referrerpolicy', 'no-referrer');
+  img.setAttribute('decoding', 'async');
   img.onerror = function() { handleImgError(this); };
   wrapper.replaceWith(img);
+}
+
+function retryOfflineDiagrams() {
+  document.querySelectorAll('.img-offline-fallback button').forEach(btn => retryLoadImg(btn));
 }
 
 function exitPracticeSession() {
@@ -1251,12 +1282,15 @@ function shuffle(arr) {
 
 function onKeyDown(e) {
   if (['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
-  if (e.key==='/')  { e.preventDefault(); document.getElementById('global-search').focus(); }
+  if (e.key==='/')  { e.preventDefault(); toggleMobileSearch(true); document.getElementById('global-search').focus(); }
   if (e.key==='p'||e.key==='P') renderProgressPage();
-  if (e.key==='Escape') { document.getElementById('global-search').blur(); closeMockModal(); document.getElementById('backups-modal')?.classList.remove('open'); }
+  if (e.key==='Escape') { toggleMobileSearch(false); document.getElementById('global-search').blur(); closeMockModal(); document.getElementById('backups-modal')?.classList.remove('open'); }
 }
 
-function onResize() { if(window.innerWidth>768) closeSidebar(); }
+function onResize() {
+  if (window.innerWidth > 768) closeSidebar();
+  if (window.innerWidth > 640) toggleMobileSearch(false);
+}
 
 let toastTimer;
 function toast(msg) {

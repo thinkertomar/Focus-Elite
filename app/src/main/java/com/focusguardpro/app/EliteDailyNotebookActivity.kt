@@ -6,24 +6,31 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.focusguardpro.app.db.AppDatabase
 import com.focusguardpro.app.db.AuditRecord
 import com.focusguardpro.app.db.DiaryEntry
 import com.google.android.material.chip.ChipGroup
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -44,6 +51,8 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
     private var initialAwayMillis: Long = 0L
     private var currentSleepResult: SmartSleepEngine.SleepDetectionResult? = null
     private var isAwakeningsExpanded: Boolean = true
+    private var isUpdatingDurationFromSlider: Boolean = false
+    private var loadDayJob: Job? = null
 
     private lateinit var tvAuditDate: TextView
     private lateinit var cardMorningSleep: LinearLayout
@@ -52,6 +61,8 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
     private lateinit var tvNoActivitiesYet: TextView
     private lateinit var cgCategories: ChipGroup
     private lateinit var etActivityDuration: EditText
+    private var seekActivityDuration: SeekBar? = null
+    private var tvDurationSliderValue: TextView? = null
     private lateinit var etActivityNote: EditText
     private lateinit var etNotebookEntry: EditText
     private lateinit var tvNotebookStatus: TextView
@@ -59,6 +70,8 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION")
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         setContentView(R.layout.activity_audit)
 
         initialAwayMillis = intent?.getLongExtra("AWAY_TIME_MS", 0L) ?: 0L
@@ -70,11 +83,14 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
         tvNoActivitiesYet = findViewById(R.id.tvNoActivitiesYet)
         cgCategories = findViewById(R.id.cgCategories)
         etActivityDuration = findViewById(R.id.etActivityDuration)
+        seekActivityDuration = findViewById(R.id.seekActivityDuration)
+        tvDurationSliderValue = findViewById(R.id.tvDurationSliderValue)
         etActivityNote = findViewById(R.id.etActivityNote)
         etNotebookEntry = findViewById(R.id.etNotebookEntry)
         tvNotebookStatus = findViewById(R.id.tvNotebookStatus)
         tvRecentReflectionsContent = findViewById(R.id.tvRecentReflectionsContent)
 
+        applySystemAndImeInsets()
         setupNavigation()
         setupQuickDurationButtons()
         setupTags()
@@ -83,6 +99,20 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
         UiThemePrefs.applyToActivity(this)
         loadDayData()
         loadRecentReflections()
+    }
+
+    private fun applySystemAndImeInsets() {
+        val content = findViewById<View>(R.id.llAuditContent) ?: return
+        val baseLeft = content.paddingLeft
+        val baseTop = content.paddingTop
+        val baseRight = content.paddingRight
+        val baseBottom = content.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(baseLeft + bars.left, baseTop + bars.top, baseRight + bars.right, baseBottom + bars.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(content)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -123,15 +153,60 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
         }
     }
 
+    private fun formatDurationLabel(mins: Int): String {
+        if (mins <= 0) return "0 min"
+        val h = mins / 60
+        val m = mins % 60
+        return when {
+            h > 0 && m > 0 -> "${h}h ${m}m"
+            h > 0 -> "${h}h"
+            else -> "$m min"
+        }
+    }
+
+    private fun updateDurationIndicators(mins: Int, syncSeekBar: Boolean = true) {
+        tvDurationSliderValue?.text = formatDurationLabel(mins)
+        if (syncSeekBar) {
+            val steps = (mins / 5).coerceIn(0, seekActivityDuration?.max ?: 48)
+            if (seekActivityDuration?.progress != steps) {
+                seekActivityDuration?.progress = steps
+            }
+        }
+        val activeText = ContextCompat.getColor(this, R.color.background_dark)
+        val inactiveText = ContextCompat.getColor(this, R.color.improve_blue)
+        listOf(
+            R.id.btnQuick15 to 15,
+            R.id.btnQuick30 to 30,
+            R.id.btnQuick45 to 45,
+            R.id.btnQuick60 to 60
+        ).forEach { (id, target) ->
+            val pill = findViewById<TextView>(id) ?: return@forEach
+            val selected = mins == target
+            pill.background = ContextCompat.getDrawable(
+                this,
+                if (selected) R.drawable.bg_chip_on else R.drawable.bg_chip_off
+            )
+            pill.setTextColor(if (selected) activeText else inactiveText)
+        }
+    }
+
     private fun setupQuickDurationButtons() {
-        findViewById<View>(R.id.btnQuick15)?.setOnClickListener { etActivityDuration.setText("15") }
-        findViewById<View>(R.id.btnQuick30)?.setOnClickListener { etActivityDuration.setText("30") }
-        findViewById<View>(R.id.btnQuick45)?.setOnClickListener { etActivityDuration.setText("45") }
-        findViewById<View>(R.id.btnQuick60)?.setOnClickListener { etActivityDuration.setText("60") }
+        fun applyQuickMinutes(mins: Int) {
+            isUpdatingDurationFromSlider = true
+            etActivityDuration.setText(mins.toString())
+            etActivityDuration.setSelection(etActivityDuration.text.length)
+            isUpdatingDurationFromSlider = false
+            updateDurationIndicators(mins, syncSeekBar = true)
+        }
+
+        findViewById<View>(R.id.btnQuick15)?.setOnClickListener { applyQuickMinutes(15) }
+        findViewById<View>(R.id.btnQuick30)?.setOnClickListener { applyQuickMinutes(30) }
+        findViewById<View>(R.id.btnQuick45)?.setOnClickListener { applyQuickMinutes(45) }
+        findViewById<View>(R.id.btnQuick60)?.setOnClickListener { applyQuickMinutes(60) }
         findViewById<View>(R.id.btnAbhiTime)?.setOnClickListener {
             val pendingMin = (AwayTimeTracker.getPendingAwayMs(this) / 60_000L).toInt()
             if (pendingMin in 1..720) {
-                etActivityDuration.setText(pendingMin.toString())
+                applyQuickMinutes(pendingMin)
                 Toast.makeText(this, "Filled ${pendingMin}m from recent away time", Toast.LENGTH_SHORT).show()
             } else {
                 val now = Calendar.getInstance()
@@ -140,6 +215,36 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
                 etActivityNote.setText(if (existing.isEmpty()) "At $timeStr" else "$existing · $timeStr")
                 Toast.makeText(this, "Stamped current time ($timeStr)", Toast.LENGTH_SHORT).show()
             }
+        }
+
+        seekActivityDuration?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val mins = (progress * 5).coerceAtLeast(5)
+                isUpdatingDurationFromSlider = true
+                etActivityDuration.setText(mins.toString())
+                etActivityDuration.setSelection(etActivityDuration.text.length)
+                isUpdatingDurationFromSlider = false
+                updateDurationIndicators(mins, syncSeekBar = false)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        etActivityDuration.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (isUpdatingDurationFromSlider) return
+                val mins = s?.toString()?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                updateDurationIndicators(mins, syncSeekBar = true)
+            }
+        })
+
+        if (etActivityDuration.text.isNullOrBlank()) {
+            applyQuickMinutes(30)
+        } else {
+            updateDurationIndicators(etActivityDuration.text.toString().toIntOrNull() ?: 30, syncSeekBar = true)
         }
     }
 
@@ -276,7 +381,8 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
         }
         tvNotebookStatus.visibility = View.GONE
 
-        lifecycleScope.launch {
+        loadDayJob?.cancel()
+        loadDayJob = lifecycleScope.launch {
             val payload = withContext(Dispatchers.IO) {
                 val dao = AppDatabase.getDatabase(this@EliteDailyNotebookActivity).systemDao()
                 SmartSleepEngine.syncRecentNightsArchive(this@EliteDailyNotebookActivity, lookbackDays = 14)
@@ -305,6 +411,9 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
                 DayPayload(sleepResult, weeklySleep, records, diary, wellbeing)
             }
 
+            if (isFinishing || isDestroyed || dateKeyFormat.format(calendar.time) != dKey) {
+                return@launch
+            }
             currentSleepResult = payload.sleep
             renderSmartSleepCard(payload.sleep, payload.weeklySleep, dayStart)
             renderTimeBreakdown(payload.wellbeing, payload.records)
@@ -325,6 +434,7 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
         weekly: SmartSleepEngine.WeeklySleepSummary,
         dayStartMs: Long
     ) {
+        cardMorningSleep.visibility = View.VISIBLE
         cardMorningSleep.removeAllViews()
         val density = resources.displayMetrics.density
         val isLight = UiThemePrefs.isWhiteBackgroundActive(this)
@@ -586,7 +696,8 @@ class EliteDailyNotebookActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 13.5f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#060B10"))
+            backgroundTintList = null
             background = ContextCompat.getDrawable(this@EliteDailyNotebookActivity, R.drawable.bg_button_primary)
             elevation = 0f
             layoutParams = LinearLayout.LayoutParams(0, (44 * density).toInt(), 1.45f).apply {

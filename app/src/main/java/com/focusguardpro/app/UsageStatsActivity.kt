@@ -1629,6 +1629,16 @@ class UsageStatsActivity : AppCompatActivity() {
             val u0 = curU
 
             animator?.cancel()
+            if (!ValueAnimator.areAnimatorsEnabled() ||
+                (abs(tS - s0) < 0.002f && abs(tI - i0) < 0.002f && abs(tD - d0) < 0.002f && abs(tU - u0) < 0.002f)
+            ) {
+                curS = tS
+                curI = tI
+                curD = tD
+                curU = tU
+                invalidate()
+                return
+            }
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 320L
                 interpolator = DecelerateInterpolator()
@@ -1642,6 +1652,11 @@ class UsageStatsActivity : AppCompatActivity() {
                 }
                 start()
             }
+        }
+
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            super.onVisibilityChanged(changedView, visibility)
+            if (visibility != View.VISIBLE) animator?.cancel()
         }
 
         override fun onDetachedFromWindow() {
@@ -1726,7 +1741,9 @@ class UsageStatsActivity : AppCompatActivity() {
             val startS = if (boundKey == key) curSecondary else 0f
             boundKey = key
 
-            if (abs(targetP - startP) < 0.005f && abs(targetS - startS) < 0.005f) {
+            if (!ValueAnimator.areAnimatorsEnabled() ||
+                (abs(targetP - startP) < 0.005f && abs(targetS - startS) < 0.005f)
+            ) {
                 curPrimary = targetP
                 curSecondary = targetS
                 invalidate()
@@ -1744,6 +1761,11 @@ class UsageStatsActivity : AppCompatActivity() {
                 }
                 start()
             }
+        }
+
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            super.onVisibilityChanged(changedView, visibility)
+            if (visibility != View.VISIBLE) animator?.cancel()
         }
 
         override fun onDetachedFromWindow() {

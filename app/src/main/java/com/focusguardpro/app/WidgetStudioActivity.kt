@@ -23,6 +23,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -63,6 +65,17 @@ class WidgetStudioActivity : AppCompatActivity() {
         FocusWidgetService.syncTelemetryNow(this)
     }
 
+    override fun onPause() {
+        ringAnimator?.cancel()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        ringAnimator?.cancel()
+        ringAnimator = null
+        super.onDestroy()
+    }
+
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).roundToInt()
 
     private fun buildStudioUi() {
@@ -75,12 +88,17 @@ class WidgetStudioActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
 
         // Top App Bar
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16f), dp(28f), dp(16f), dp(12f))
+            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
         }
 
         val backBtn = TextView(this).apply {
@@ -760,6 +778,11 @@ class WidgetStudioActivity : AppCompatActivity() {
 
     private fun animatePreviewSweep() {
         ringAnimator?.cancel()
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            previewView.animProgress = 1f
+            previewView.invalidate()
+            return
+        }
         ringAnimator = ValueAnimator.ofFloat(0.1f, 1f).apply {
             duration = 650L
             interpolator = DecelerateInterpolator()
