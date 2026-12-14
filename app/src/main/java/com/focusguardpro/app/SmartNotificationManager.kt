@@ -477,7 +477,7 @@ object SmartNotificationManager {
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setContentIntent(mainPi)
             if (resumeActionPi != null) {
-                builder.addAction(0, "🛡️ Resume Shield", resumeActionPi)
+                builder.addAction(0, "🛡️ Resume", resumeActionPi)
             }
             return builder.build()
         }
@@ -503,7 +503,7 @@ object SmartNotificationManager {
         )
         val todoLabel = when (snap.phase) {
             DayPhase.MORNING -> "📝 Add Goal/To-Do"
-            DayPhase.NIGHT_SUMMARY -> "📓 Diary & Plan"
+            DayPhase.NIGHT_SUMMARY -> "📓 Diary"
             else -> "📝 To-Do (${snap.todoDone}/${snap.todoTotal})"
         }
 
@@ -520,7 +520,7 @@ object SmartNotificationManager {
         )
         val thirdLabel = when (snap.phase) {
             DayPhase.EVENING -> "📊 Progress"
-            DayPhase.NIGHT_SUMMARY -> "📊 Summary"
+            DayPhase.NIGHT_SUMMARY -> "📊 Stats"
             else -> "🏃 Fitness"
         }
 
@@ -534,7 +534,7 @@ object SmartNotificationManager {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(mainPi)
         if (resumeActionPi != null) {
-            builder.addAction(0, "🛡️ Resume Shield", resumeActionPi)
+            builder.addAction(0, "🛡️ Resume", resumeActionPi)
         }
         return builder
             .addAction(0, todoLabel, todoPi)

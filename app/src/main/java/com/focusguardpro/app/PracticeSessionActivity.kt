@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -11,6 +12,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -20,8 +22,23 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.Locale
 
 class PracticeSessionActivity : AppCompatActivity() {
+
+    companion object {
+        private const val LOCAL_ASSET_BASE_PREFIX = "/android_asset/jee-pwa/"
+        private const val LOCAL_ENTRY_URL = "file:///android_asset/jee-pwa/index.html"
+
+        // Strict Option-A allowlist: ONLY JEE diagrams (Quizrr CDN) and MathJax equations (jsDelivr).
+        // Every other domain, tracker, analytics endpoint, font host, or ad network is hard-blocked.
+        private val ALLOWED_REMOTE_HOSTS = setOf(
+            "cdn.quizrr.in",
+            "cdn.jsdelivr.net"
+        )
+    }
 
     private lateinit var configManager: SystemConfigManager
     private var webView: WebView? = null
@@ -41,7 +58,10 @@ class PracticeSessionActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btnEngageLock)?.visibility = View.GONE
 
-        val wv = findViewById<WebView>(R.id.jeeWebView)
+        val wv = findViewById<WebView>(R.id.jeeWebView) ?: run {
+            finish()
+            return
+        }
         webView = wv
 
         wv.settings.apply {
@@ -49,14 +69,18 @@ class PracticeSessionActivity : AppCompatActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             allowFileAccess = true
-            allowContentAccess = true
+            allowContentAccess = false
             @Suppress("DEPRECATION")
             allowFileAccessFromFileURLs = true
             @Suppress("DEPRECATION")
             allowUniversalAccessFromFileURLs = true
             loadsImagesAutomatically = true
             blockNetworkImage = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setGeolocationEnabled(false)
+            @Suppress("DEPRECATION")
+            saveFormData = false
+            setSupportMultipleWindows(false)
             cacheMode = if (isNetworkAvailable()) {
                 WebSettings.LOAD_DEFAULT
             } else {
@@ -84,7 +108,19 @@ class PracticeSessionActivity : AppCompatActivity() {
         wv.webChromeClient = WebChromeClient()
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                return false
+                // Only allow staying inside the local bundled JEE PWA assets; block all external/scheme navigations.
+                return !isAllowedLocalAssetUri(request?.url)
+            }
+
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                val uri = request?.url
+                if (isAllowedResourceUri(uri)) {
+                    return super.shouldInterceptRequest(view, request)
+                }
+                return buildBlockedResponse()
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -100,7 +136,7 @@ class PracticeSessionActivity : AppCompatActivity() {
             }
         }
 
-        wv.loadUrl("file:///android_asset/jee-pwa/index.html")
+        wv.loadUrl(LOCAL_ENTRY_URL)
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -114,6 +150,52 @@ class PracticeSessionActivity : AppCompatActivity() {
                     }
                 }
             }
+        )
+    }
+
+    private fun isAllowedLocalAssetUri(uri: Uri?): Boolean {
+        if (uri == null) return false
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
+        if (scheme != "file") return false
+        if (!uri.host.isNullOrEmpty() || uri.userInfo != null) return false
+        val rawPath = uri.path ?: return false
+        if (rawPath.contains("..")) return false
+        val normalized = try {
+            File(rawPath).canonicalPath
+        } catch (_: Throwable) {
+            return false
+        }
+        return normalized.startsWith(LOCAL_ASSET_BASE_PREFIX)
+    }
+
+    private fun isAllowedResourceUri(uri: Uri?): Boolean {
+        if (uri == null) return false
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
+        return when (scheme) {
+            "file" -> isAllowedLocalAssetUri(uri)
+            "https" -> {
+                if (uri.userInfo != null) return false
+                if (uri.port != -1 && uri.port != 443) return false
+                val host = uri.host?.lowercase(Locale.US)?.trimEnd('.') ?: return false
+                host in ALLOWED_REMOTE_HOSTS
+            }
+            "about" -> uri.toString().equals("about:blank", ignoreCase = true)
+            "data" -> {
+                val ssp = uri.schemeSpecificPart?.lowercase(Locale.US) ?: return false
+                ssp.startsWith("image/") || ssp.startsWith("font/") || ssp.startsWith("application/font")
+            }
+            else -> false
+        }
+    }
+
+    private fun buildBlockedResponse(): WebResourceResponse {
+        return WebResourceResponse(
+            "text/plain",
+            "UTF-8",
+            403,
+            "Blocked by Focus Elite Allowlist",
+            mapOf("Cache-Control" to "no-store"),
+            ByteArrayInputStream(ByteArray(0))
         )
     }
 
