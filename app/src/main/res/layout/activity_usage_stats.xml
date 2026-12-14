@@ -181,13 +181,7 @@
             android:id="@+id/todayChart"
             android:layout_width="match_parent"
             android:layout_height="180dp"
-            android:layout_marginBottom="12dp" />
-
-        <com.focusguardpro.app.SimpleBarChartView
-            android:id="@+id/weeklyChart"
-            android:layout_width="match_parent"
-            android:layout_height="180dp"
-            android:layout_marginBottom="12dp" />
+            android:layout_marginBottom="14dp" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -212,5 +206,22 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:nestedScrollingEnabled="false" />
+
+        <TextView
+            android:id="@+id/tvWeeklyChartHeader"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:layout_marginBottom="8dp"
+            android:text="Last 7 Days Usage"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <com.focusguardpro.app.SimpleBarChartView
+            android:id="@+id/weeklyChart"
+            android:layout_width="match_parent"
+            android:layout_height="180dp"
+            android:layout_marginBottom="16dp" />
     </LinearLayout>
 </ScrollView>

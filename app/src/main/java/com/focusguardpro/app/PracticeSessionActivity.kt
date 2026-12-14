@@ -31,6 +31,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.Locale
@@ -122,10 +123,16 @@ class PracticeSessionActivity : AppCompatActivity() {
         }
 
         configManager = SystemConfigManager(this)
+        val browserUa = try {
+            WebSettings.getDefaultUserAgent(this)
+        } catch (_: Throwable) {
+            JeeDiagramFetcher.DEFAULT_BROWSER_USER_AGENT
+        }
         diagramFetcher = JeeDiagramFetcher(
             cacheDir = applicationContext.cacheDir,
             allowedHosts = JeeDiagramFetcher.DEFAULT_DIAGRAM_HOSTS,
-            networkAvailableProvider = { isNetworkAvailable() }
+            networkAvailableProvider = { isNetworkAvailable() },
+            userAgent = browserUa
         )
 
         // Always ensure any legacy Exam Lock flag is cleared so the user is never trapped
@@ -202,6 +209,26 @@ class PracticeSessionActivity : AppCompatActivity() {
                         TAG,
                         "Diagram <img> error ref=$safeRef attempt=$attempt jsOnline=$jsOnline nativeOnline=${isNetworkAvailable()} status=${diag?.status ?: "UNKNOWN"} http=${diag?.httpCode ?: -1}"
                     )
+                }
+
+                @JavascriptInterface
+                fun requestDiagramDataUri(rawUrl: String?, requestId: String?) {
+                    val safeReqId = requestId.orEmpty()
+                    val url = rawUrl.orEmpty().trim()
+                    if (safeReqId.isEmpty() || url.isEmpty()) return
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val (dataUri, diagMsg) = diagramFetcher.fetchAsDataUri(url)
+                        val jsReqId = JSONObject.quote(safeReqId)
+                        val jsDataUri = if (dataUri != null) JSONObject.quote(dataUri) else "null"
+                        val jsDiag = JSONObject.quote(diagMsg)
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            webView?.evaluateJavascript(
+                                "if (typeof window.__onDiagramDataUri === 'function') { window.__onDiagramDataUri($jsReqId, $jsDataUri, $jsDiag); }",
+                                null
+                            )
+                        }
+                    }
                 }
             },
             "FocusEliteBridge"

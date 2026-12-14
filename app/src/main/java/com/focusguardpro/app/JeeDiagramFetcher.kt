@@ -12,6 +12,7 @@ import java.net.URI
 import java.net.URL
 import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
@@ -31,7 +32,8 @@ class JeeDiagramFetcher(
     private val cacheDir: File,
     private val allowedHosts: Set<String> = DEFAULT_DIAGRAM_HOSTS,
     private val networkAvailableProvider: () -> Boolean = { true },
-    private val transport: HttpTransport = DefaultHttpsTransport()
+    private val userAgent: String = DEFAULT_BROWSER_USER_AGENT,
+    private val transport: HttpTransport = DefaultHttpsTransport(userAgent)
 ) {
     companion object {
         private const val TAG = "JeeDiagramFetcher"
@@ -42,6 +44,8 @@ class JeeDiagramFetcher(
         private const val MAX_DIAGNOSTIC_ENTRIES = 120
         private const val CONNECT_TIMEOUT_MS = 12_000
         private const val READ_TIMEOUT_MS = 15_000
+        internal const val DEFAULT_BROWSER_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
         val DEFAULT_DIAGRAM_HOSTS: Set<String> = setOf("cdn.quizrr.in")
         private val SYNTHETIC_RETRY_PARAMS = setOf("t", "retry")
@@ -246,7 +250,9 @@ class JeeDiagramFetcher(
         ) : FetchOutcome()
     }
 
-    private class DefaultHttpsTransport : HttpTransport {
+    private class DefaultHttpsTransport(
+        private val userAgent: String
+    ) : HttpTransport {
         override fun execute(url: String): TransportResponse {
             val conn = (URL(url).openConnection() as? HttpsURLConnection)
                 ?: throw IOException("Non-HTTPS connection rejected")
@@ -260,7 +266,8 @@ class JeeDiagramFetcher(
                     "Accept",
                     "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5"
                 )
-                conn.setRequestProperty("User-Agent", "FocusElite/Android")
+                conn.setRequestProperty("Accept-Encoding", "identity")
+                conn.setRequestProperty("User-Agent", userAgent.ifBlank { DEFAULT_BROWSER_USER_AGENT })
                 // Deliberately omit Referer to preserve privacy and match no-referrer policy.
 
                 val code = conn.responseCode
@@ -354,12 +361,32 @@ class JeeDiagramFetcher(
         recordDiagnostic(canonical, status, httpCode, msg, detail, fromCache = false)
     }
 
+    /**
+     * Fetches an allowlisted diagram and returns a base64 `data:<mime>;base64,...` URI
+     * alongside a non-PII diagnostic message. Used as an automatic JS-bridge fallback when
+     * Chromium's `file://` origin rejects an intercepted subresource response.
+     */
+    fun fetchAsDataUri(rawUrl: String): Pair<String?, String> {
+        return when (val outcome = fetch(rawUrl)) {
+            is FetchOutcome.Success -> {
+                val b64 = Base64.getEncoder().encodeToString(outcome.bytes)
+                Pair("data:${outcome.mimeType};base64,$b64", "Loaded")
+            }
+            is FetchOutcome.Failure -> {
+                Pair(null, outcome.userMessage)
+            }
+        }
+    }
+
     fun fetchAsWebResourceResponse(rawUrl: String): WebResourceResponse {
         return when (val outcome = fetch(rawUrl)) {
             is FetchOutcome.Success -> {
                 val headers = mapOf(
+                    "Content-Type" to outcome.mimeType,
+                    "Content-Length" to outcome.bytes.size.toString(),
                     "Cache-Control" to "public, max-age=604800",
                     "Access-Control-Allow-Origin" to "*",
+                    "Cross-Origin-Resource-Policy" to "cross-origin",
                     "X-FocusElite-Diagram-Source" to if (outcome.fromCache) "cache" else "network"
                 )
                 WebResourceResponse(

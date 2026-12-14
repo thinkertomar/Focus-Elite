@@ -64,12 +64,6 @@
             android:layout_height="160dp"
             android:layout_marginBottom="12dp" />
 
-        <com.focusguardpro.app.SimpleBarChartView
-            android:id="@+id/weeklyDistractionChart"
-            android:layout_width="match_parent"
-            android:layout_height="160dp"
-            android:layout_marginBottom="12dp" />
-
         <Button
             android:id="@+id/btnOpenDailyNotebook"
             android:layout_width="match_parent"
@@ -106,5 +100,22 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:nestedScrollingEnabled="false" />
+
+        <TextView
+            android:id="@+id/tvWeeklySummaryHeader"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:layout_marginBottom="8dp"
+            android:text="Last 7 Days Summary"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <com.focusguardpro.app.SimpleBarChartView
+            android:id="@+id/weeklyDistractionChart"
+            android:layout_width="match_parent"
+            android:layout_height="160dp"
+            android:layout_marginBottom="20dp" />
     </LinearLayout>
 </ScrollView>

@@ -450,8 +450,8 @@ class UsageStatsActivity : AppCompatActivity() {
         hourlyChartView = hChart
         hourlyCard.addView(hChart)
 
-        val vsIndex = rootContainer.indexOfChild(tvVsYesterday)
-        val insertPos = if (vsIndex >= 0) vsIndex + 1 else rootContainer.childCount
+        val catIndexAfterHero = rootContainer.indexOfChild(categorySummaryRow)
+        val insertPos = if (catIndexAfterHero >= 0) catIndexAfterHero + 1 else rootContainer.childCount
         rootContainer.addView(hourlyHeader, insertPos)
         rootContainer.addView(hourlyCard, insertPos + 1)
 
@@ -496,14 +496,15 @@ class UsageStatsActivity : AppCompatActivity() {
         }
         filterChipContainer = chipRow
         filterScroll.addView(chipRow)
-        // appUsageList lives inside its own card LinearLayout — insert filter chips directly above that card!
-        val appListCard = appUsageList.parent as? View
-        val listCardIdx = if (appListCard != null) rootContainer.indexOfChild(appListCard) else -1
-        if (listCardIdx >= 0) {
-            rootContainer.addView(filterScroll, listCardIdx)
-        } else {
-            rootContainer.addView(filterScroll)
+        // Insert filter chips directly above the app usage list (before Last 7 Days Usage at bottom)
+        val emptyIdx = rootContainer.indexOfChild(appUsageEmptyText)
+        val listIdx = rootContainer.indexOfChild(appUsageList)
+        val chipInsertIdx = when {
+            emptyIdx >= 0 -> emptyIdx
+            listIdx >= 0 -> listIdx
+            else -> rootContainer.childCount
         }
+        rootContainer.addView(filterScroll, chipInsertIdx)
         updateFilterChipStyles()
     }
 

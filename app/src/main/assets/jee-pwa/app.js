@@ -1168,20 +1168,28 @@ function formatInnerMath(tex) {
     }
   }
 
-  // Line breaks inside math
+  // Line breaks and non-breaking spaces inside math
   s = s.replace(/\\\\/g, '<br>');
+  s = s.replace(/~/g, '&nbsp;');
   // Clean remaining stray braces
   s = s.replace(/[{}]/g, '');
   return s;
 }
 
 const MAX_IMG_AUTO_RETRIES = 3;
+let __diagramBridgeSeq = 0;
+const __pendingDiagramRequests = new Map();
+
+function escapeHtml(str) {
+  return escapeHtmlAttr(str == null ? '' : String(str));
+}
 
 function sanitizeImgAttrs(attrText) {
   if (!attrText) return '';
   return attrText
     .replace(/\bcrossorigin(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
     .replace(/\breferrerpolicy(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
+    .replace(/\bloading(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
     .replace(/\bonerror(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
     .replace(/\bonload(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
     .replace(/\bdata-orig-src(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
@@ -1193,7 +1201,7 @@ function buildProtectedImgTag(pre, src, post) {
   const cleanPre = sanitizeImgAttrs(pre);
   const cleanPost = sanitizeImgAttrs(post);
   const extraAttrs = [cleanPre, cleanPost].filter(Boolean).join(' ');
-  return `<img${extraAttrs ? ' ' + extraAttrs : ''} src="${cleanSrc}" data-orig-src="${cleanSrc}" referrerpolicy="no-referrer" decoding="async" onload="handleImgLoad(this)" onerror="handleImgError(this)">`;
+  return `<img${extraAttrs ? ' ' + extraAttrs : ''} src="${cleanSrc}" data-orig-src="${cleanSrc}" referrerpolicy="no-referrer" loading="lazy" decoding="async" onload="handleImgLoad(this)" onerror="handleImgError(this)">`;
 }
 
 function prepareQuestionHtml(raw) {
@@ -1268,24 +1276,24 @@ function handleImgLoad(imgEl) {
   imgEl.classList.remove('img-loading');
 }
 
-function handleImgError(imgEl) {
-  if (!imgEl || imgEl.dataset.fallbackApplied) return;
+function showImgFallbackCard(imgEl, rawSrc, attempts, overrideDiagMsg) {
+  if (!imgEl || imgEl.dataset.fallbackApplied === '1') return;
   imgEl.dataset.fallbackApplied = '1';
-  const rawSrc = imgEl.getAttribute('data-orig-src') || imgEl.getAttribute('src') || '';
-  const attempts = Number(imgEl.dataset.retryCount || '0') || 0;
-  const safeSrc = escapeHtmlAttr(rawSrc);
-  const diagMsg = getDiagramDiagnosticMessage(rawSrc);
+  const safeSrc = escapeHtmlAttr(rawSrc || '');
+  const diagMsg = (overrideDiagMsg && String(overrideDiagMsg).trim())
+    ? String(overrideDiagMsg).trim()
+    : getDiagramDiagnosticMessage(rawSrc);
 
   try {
     if (window.FocusEliteBridge && typeof window.FocusEliteBridge.reportImageError === 'function') {
       const jsOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
-      window.FocusEliteBridge.reportImageError(rawSrc, attempts, jsOnline);
+      window.FocusEliteBridge.reportImageError(rawSrc || '', attempts, jsOnline);
     }
   } catch (_) {}
 
   const wrapper = document.createElement('div');
   wrapper.className = 'img-offline-fallback';
-  wrapper.dataset.origSrc = rawSrc;
+  wrapper.dataset.origSrc = rawSrc || '';
   wrapper.dataset.retryCount = String(attempts);
   const retryHint = attempts > 0 ? ` (attempt ${attempts})` : '';
   wrapper.innerHTML = `
@@ -1295,6 +1303,54 @@ function handleImgError(imgEl) {
     </div>
     <button class="btn btn-xs btn-primary" type="button" data-retry-src="${safeSrc}" onclick="retryLoadImg(this, false)">↻ Retry</button>`;
   imgEl.replaceWith(wrapper);
+}
+
+window.__onDiagramDataUri = function(reqId, dataUri, diagMsg) {
+  const entry = __pendingDiagramRequests.get(reqId);
+  if (!entry) return;
+  __pendingDiagramRequests.delete(reqId);
+  const { imgEl, rawSrc, attempts } = entry;
+  if (!imgEl || !imgEl.isConnected) return;
+  if (dataUri && typeof dataUri === 'string' && dataUri.startsWith('data:image/')) {
+    imgEl.dataset.bridgeFallbackTried = '1';
+    imgEl.dataset.fallbackApplied = '0';
+    imgEl.onload = function() { handleImgLoad(this); };
+    imgEl.onerror = function() {
+      showImgFallbackCard(this, rawSrc, attempts, 'Diagram image could not be decoded');
+    };
+    imgEl.src = dataUri;
+  } else {
+    showImgFallbackCard(imgEl, rawSrc, attempts, diagMsg);
+  }
+};
+
+function handleImgError(imgEl) {
+  if (!imgEl || imgEl.dataset.fallbackApplied === '1') return;
+  const rawSrc = imgEl.getAttribute('data-orig-src') || imgEl.getAttribute('src') || '';
+  const attempts = Number(imgEl.dataset.retryCount || '0') || 0;
+
+  // Automatic 1-time native HTTPS -> base64 data URI fallback so file:// WebView origin
+  // or intercepted response quirks never leave a broken image icon when bytes are reachable.
+  if (rawSrc &&
+      rawSrc.startsWith('https://') &&
+      imgEl.dataset.bridgeFallbackTried !== '1' &&
+      window.FocusEliteBridge &&
+      typeof window.FocusEliteBridge.requestDiagramDataUri === 'function') {
+    imgEl.dataset.bridgeFallbackTried = '1';
+    const reqId = 'diag_' + (++__diagramBridgeSeq);
+    __pendingDiagramRequests.set(reqId, { imgEl, rawSrc, attempts });
+    const fetchUrl = attempts > 0
+      ? rawSrc + (rawSrc.includes('?') ? '&' : '?') + 'retry=' + attempts + '&t=' + Date.now()
+      : rawSrc;
+    try {
+      window.FocusEliteBridge.requestDiagramDataUri(fetchUrl, reqId);
+      return;
+    } catch (_) {
+      __pendingDiagramRequests.delete(reqId);
+    }
+  }
+
+  showImgFallbackCard(imgEl, rawSrc, attempts, null);
 }
 
 function retryLoadImg(btnEl, isAutoRetry) {
@@ -1315,7 +1371,7 @@ function retryLoadImg(btnEl, isAutoRetry) {
     btnEl.textContent = 'Loading…';
   }
 
-  const nextAttempt = isAutoRetry ? (prevAttempts + 1) : (prevAttempts + 1);
+  const nextAttempt = prevAttempts + 1;
   const img = document.createElement('img');
   // Set metadata and handlers BEFORE assigning src so cached/fast failures never race.
   img.className = 'img-loading';

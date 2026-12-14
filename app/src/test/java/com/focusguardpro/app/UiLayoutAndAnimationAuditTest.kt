@@ -170,4 +170,63 @@ class UiLayoutAndAnimationAuditTest {
         val reflectionInput = root.findViewById<EditText>(R.id.etNotebookEntry)
         assertTrue("Reflection input must bound maxLines so Save stays reachable", reflectionInput.maxLines in 3..8)
     }
+
+    @Test
+    fun screenTimeSection_ordersDigitalWellbeingBeforeHourlyAndMovesSevenDayUsageToBottom() {
+        val controller = org.robolectric.Robolectric.buildActivity(UsageStatsActivity::class.java).create()
+        val activity = controller.get()
+
+        val categoryRow = activity.findViewById<View>(R.id.categorySummaryRow)
+        val rootContainer = categoryRow.parent as android.widget.LinearLayout
+        val appList = activity.findViewById<View>(R.id.appUsageList)
+        val weeklyChart = activity.findViewById<View>(R.id.weeklyChart)
+
+        var wellbeingIdx = -1
+        var hourlyIdx = -1
+        for (i in 0 until rootContainer.childCount) {
+            val child = rootContainer.getChildAt(i)
+            if (child is android.widget.LinearLayout && wellbeingIdx == -1) {
+                // Digital Wellbeing hero contains "DIGITAL WELLBEING" text
+                val firstRow = child.getChildAt(0) as? android.widget.LinearLayout
+                val firstLabel = firstRow?.getChildAt(0) as? TextView
+                if (firstLabel?.text?.toString()?.contains("DIGITAL WELLBEING", ignoreCase = true) == true) {
+                    wellbeingIdx = i
+                }
+            }
+            if (child is TextView && child.text?.toString()?.contains("Hourly Activity Timeline", ignoreCase = true) == true) {
+                hourlyIdx = i
+            }
+        }
+
+        val categoryIdx = rootContainer.indexOfChild(categoryRow)
+        val appListIdx = rootContainer.indexOfChild(appList)
+        val weeklyIdx = rootContainer.indexOfChild(weeklyChart)
+
+        assertTrue("Digital Wellbeing card must be injected", wellbeingIdx >= 0)
+        assertTrue("Hourly Activity Timeline header must be injected", hourlyIdx >= 0)
+        assertTrue("Digital Wellbeing must appear before Category Summary", wellbeingIdx < categoryIdx)
+        assertTrue("Digital Wellbeing must appear before Hourly Activity Timeline", wellbeingIdx < hourlyIdx)
+        assertTrue("Category Summary must appear before Hourly Activity Timeline", categoryIdx < hourlyIdx)
+        assertTrue("7-Day Usage chart must appear after Today by App list", weeklyIdx > appListIdx)
+        assertEquals("7-Day Usage chart must be the bottom-most item in Screen Time", rootContainer.childCount - 1, weeklyIdx)
+    }
+
+    @Test
+    fun auditSummaryLayout_placesSevenDaySummaryAtBottomLast() {
+        val root = LayoutInflater.from(themedContext()).inflate(R.layout.activity_audit_summary, null, false)
+        val appBreakdownList = root.findViewById<View>(R.id.appBreakdownList)
+        val weeklySummaryChart = root.findViewById<View>(R.id.weeklyDistractionChart)
+        val container = appBreakdownList.parent as android.widget.LinearLayout
+
+        val appIdx = container.indexOfChild(appBreakdownList)
+        val weeklyIdx = container.indexOfChild(weeklySummaryChart)
+
+        assertTrue("appBreakdownList must exist in Audit Summary", appIdx >= 0)
+        assertTrue("weeklyDistractionChart must appear after appBreakdownList", weeklyIdx > appIdx)
+        assertEquals(
+            "7-Day Summary chart must be the bottom-most item in Audit Summary",
+            container.childCount - 1,
+            weeklyIdx
+        )
+    }
 }

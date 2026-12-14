@@ -109,11 +109,18 @@ class JeeDiagramPipelineTest {
         assertEquals(2, networkCalls.get())
         assertEquals(url, requestedUrls.last())
 
-        // 4. WebResourceResponse includes CORS header for file:// WebView compatibility
+        // 4. WebResourceResponse includes CORS, CORP, and Content-Length headers for file:// WebView compatibility
         val webResp = fetcher.fetchAsWebResourceResponse(url)
         assertEquals(200, webResp.statusCode)
         assertEquals("image/png", webResp.mimeType)
         assertEquals("*", webResp.responseHeaders["Access-Control-Allow-Origin"])
+        assertEquals("cross-origin", webResp.responseHeaders["Cross-Origin-Resource-Policy"])
+        assertEquals(samplePngBytes.size.toString(), webResp.responseHeaders["Content-Length"])
+
+        // 5. Base64 data URI fallback returns valid data:image/png;base64,... string
+        val (dataUri, diag) = fetcher.fetchAsDataUri(url)
+        assertTrue("Expected valid PNG data URI", dataUri != null && dataUri.startsWith("data:image/png;base64,"))
+        assertEquals("Loaded", diag)
     }
 
     @Test
@@ -241,6 +248,9 @@ class JeeDiagramPipelineTest {
         assertTrue(appJs.contains("@@IMGTOKEN"))
         assertTrue(appJs.contains("data-orig-src"))
         assertTrue(appJs.contains("MAX_IMG_AUTO_RETRIES"))
+        assertTrue("app.js must define escapeHtml so fallback card never throws ReferenceError", appJs.contains("function escapeHtml("))
+        assertTrue("app.js must use loading=\"lazy\" to prevent IO thread starvation", appJs.contains("loading=\"lazy\""))
+        assertTrue("app.js must support native base64 data URI fallback", appJs.contains("window.__onDiagramDataUri"))
         assertFalse("Must never reintroduce crossorigin=\"anonymous\" on file:// diagrams", appJs.contains("crossorigin=\"anonymous\""))
 
         // In retryLoadImg, img.onerror must be wired BEFORE img.src is assigned
