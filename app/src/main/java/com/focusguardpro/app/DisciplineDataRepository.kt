@@ -50,7 +50,8 @@ object DisciplineDataRepository {
         NONE("NONE", "One-time"),
         DAILY("DAILY", "Daily"),
         WEEKDAYS("WEEKDAYS", "Weekdays"),
-        WEEKLY("WEEKLY", "Weekly");
+        WEEKLY("WEEKLY", "Weekly"),
+        MONTHLY("MONTHLY", "Monthly");
 
         companion object {
             fun fromCode(raw: String?): TaskRecurrence =
@@ -64,7 +65,8 @@ object DisciplineDataRepository {
         val reminderEnabled: Boolean = false,
         val recurrence: TaskRecurrence = TaskRecurrence.NONE,
         val seriesId: String? = null,
-        val rescheduledFrom: String? = null
+        val rescheduledFrom: String? = null,
+        val seriesAnchorDay: Int? = null
     )
 
     data class EnrichedTask(
@@ -561,6 +563,8 @@ object DisciplineDataRepository {
     // Task Management (Room TodoItem + SystemState TASK_META_v1)
     // -------------------------------------------------------------------------
 
+    private val taskMutationLock = Any()
+
     @Synchronized
     private fun loadAllTaskMeta(context: Context): MutableMap<Long, TaskMeta> {
         val out = HashMap<Long, TaskMeta>()
@@ -579,13 +583,15 @@ object DisciplineDataRepository {
                 val id = key.toLongOrNull() ?: continue
                 val obj = root.optJSONObject(key) ?: continue
                 val due = if (obj.has("due") && !obj.isNull("due")) obj.optInt("due", -1).takeIf { it in 0..1439 } else null
+                val anchorDay = if (obj.has("aday") && !obj.isNull("aday")) obj.optInt("aday", -1).takeIf { it in 1..31 } else null
                 out[id] = TaskMeta(
                     priority = TaskPriority.fromCode(obj.optString("pri")),
                     dueTimeMinutes = due,
                     reminderEnabled = obj.optBoolean("rem", false),
                     recurrence = TaskRecurrence.fromCode(obj.optString("rec")),
                     seriesId = obj.optString("sid", "").takeIf { it.isNotBlank() },
-                    rescheduledFrom = obj.optString("from", "").takeIf { it.isNotBlank() }
+                    rescheduledFrom = obj.optString("from", "").takeIf { it.isNotBlank() },
+                    seriesAnchorDay = anchorDay
                 )
             }
         } catch (_: Throwable) {}
@@ -603,6 +609,7 @@ object DisciplineDataRepository {
                 put("rec", m.recurrence.code)
                 if (!m.seriesId.isNullOrBlank()) put("sid", m.seriesId)
                 if (!m.rescheduledFrom.isNullOrBlank()) put("from", m.rescheduledFrom)
+                if (m.seriesAnchorDay != null) put("aday", m.seriesAnchorDay)
             }
             root.put(id.toString(), obj)
         }
@@ -654,6 +661,9 @@ object DisciplineDataRepository {
             .sortedWith(compareBy<EnrichedTask> { it.item.dateKey }.thenBy { it.meta.priority.sortRank })
     }
 
+    private fun dayOfMonthFromDateKey(dateKey: String): Int =
+        parseDateKeyToCalendar(dateKey).get(Calendar.DAY_OF_MONTH)
+
     fun createTask(
         context: Context,
         dateKey: String,
@@ -662,37 +672,45 @@ object DisciplineDataRepository {
         dueTimeMinutes: Int? = null,
         reminderEnabled: Boolean = false,
         recurrence: TaskRecurrence = TaskRecurrence.NONE,
-        seriesId: String? = null
+        seriesId: String? = null,
+        seriesAnchorDay: Int? = null
     ): EnrichedTask {
-        val dao = AppDatabase.getDatabase(context).systemDao()
-        val cleanTitle = title.trim()
-        val now = System.currentTimeMillis()
-        val newId = dao.insertTodo(
-            TodoItem(
-                id = 0L,
-                dateKey = dateKey,
-                text = cleanTitle,
-                isDone = false,
-                createdAt = now
+        val enriched = synchronized(taskMutationLock) {
+            FocusGuardApp.ensureRoomMainThreadQueries(context)
+            val dao = AppDatabase.getDatabase(context).systemDao()
+            val cleanTitle = title.trim()
+            val now = System.currentTimeMillis()
+            val newId = dao.insertTodo(
+                TodoItem(
+                    id = 0L,
+                    dateKey = dateKey,
+                    text = cleanTitle,
+                    isDone = false,
+                    createdAt = now
+                )
             )
-        )
-        val effSeriesId = if (recurrence != TaskRecurrence.NONE) {
-            seriesId ?: UUID.randomUUID().toString().take(8)
-        } else null
+            val effSeriesId = if (recurrence != TaskRecurrence.NONE) {
+                seriesId ?: UUID.randomUUID().toString().take(8)
+            } else null
+            val effAnchorDay = if (recurrence == TaskRecurrence.MONTHLY) {
+                seriesAnchorDay ?: dayOfMonthFromDateKey(dateKey)
+            } else null
 
-        val meta = TaskMeta(
-            priority = priority,
-            dueTimeMinutes = dueTimeMinutes,
-            reminderEnabled = reminderEnabled && dueTimeMinutes != null,
-            recurrence = recurrence,
-            seriesId = effSeriesId
-        )
-        val map = loadAllTaskMeta(context)
-        map[newId] = meta
-        persistAllTaskMeta(context, map)
+            val meta = TaskMeta(
+                priority = priority,
+                dueTimeMinutes = dueTimeMinutes,
+                reminderEnabled = reminderEnabled && dueTimeMinutes != null,
+                recurrence = recurrence,
+                seriesId = effSeriesId,
+                seriesAnchorDay = effAnchorDay
+            )
+            val map = loadAllTaskMeta(context)
+            map[newId] = meta
+            persistAllTaskMeta(context, map)
 
-        val item = TodoItem(newId, dateKey, cleanTitle, false, now)
-        val enriched = EnrichedTask(item, meta, isTaskOverdue(context, item, meta))
+            val item = TodoItem(newId, dateKey, cleanTitle, false, now)
+            EnrichedTask(item, meta, isTaskOverdue(context, item, meta))
+        }
         onTaskMutated(context, enriched)
         return enriched
     }
@@ -708,94 +726,148 @@ object DisciplineDataRepository {
         reminderEnabled: Boolean,
         recurrence: TaskRecurrence
     ): EnrichedTask? {
-        val dao = AppDatabase.getDatabase(context).systemDao()
-        val existing = dao.getAllTodos().firstOrNull { it.id == taskId } ?: return null
-        val updated = existing.copy(
-            dateKey = dateKey,
-            text = title.trim(),
-            isDone = isDone
-        )
-        dao.updateTodo(updated)
+        val enriched = synchronized(taskMutationLock) {
+            FocusGuardApp.ensureRoomMainThreadQueries(context)
+            val dao = AppDatabase.getDatabase(context).systemDao()
+            val existing = dao.getAllTodos().firstOrNull { it.id == taskId } ?: return null
+            val updated = existing.copy(
+                dateKey = dateKey,
+                text = title.trim(),
+                isDone = isDone
+            )
+            dao.updateTodo(updated)
 
-        val map = loadAllTaskMeta(context)
-        val prevMeta = map[taskId] ?: TaskMeta()
-        val effSeriesId = if (recurrence != TaskRecurrence.NONE) {
-            prevMeta.seriesId ?: UUID.randomUUID().toString().take(8)
-        } else null
-        val meta = prevMeta.copy(
-            priority = priority,
-            dueTimeMinutes = dueTimeMinutes,
-            reminderEnabled = reminderEnabled && dueTimeMinutes != null,
-            recurrence = recurrence,
-            seriesId = effSeriesId
-        )
-        map[taskId] = meta
-        persistAllTaskMeta(context, map)
+            val map = loadAllTaskMeta(context)
+            val prevMeta = map[taskId] ?: TaskMeta()
+            val effSeriesId = if (recurrence != TaskRecurrence.NONE) {
+                prevMeta.seriesId ?: UUID.randomUUID().toString().take(8)
+            } else null
+            val effAnchorDay = if (recurrence == TaskRecurrence.MONTHLY) {
+                if (existing.dateKey != dateKey) dayOfMonthFromDateKey(dateKey)
+                else prevMeta.seriesAnchorDay ?: dayOfMonthFromDateKey(dateKey)
+            } else null
+            val meta = prevMeta.copy(
+                priority = priority,
+                dueTimeMinutes = dueTimeMinutes,
+                reminderEnabled = reminderEnabled && dueTimeMinutes != null,
+                recurrence = recurrence,
+                seriesId = effSeriesId,
+                seriesAnchorDay = effAnchorDay
+            )
+            map[taskId] = meta
+            persistAllTaskMeta(context, map)
 
-        val enriched = EnrichedTask(updated, meta, isTaskOverdue(context, updated, meta))
+            EnrichedTask(updated, meta, isTaskOverdue(context, updated, meta))
+        }
         onTaskMutated(context, enriched)
         return enriched
     }
 
     /**
      * Toggles completion. When completing a recurring task, automatically schedules the next
-     * occurrence on the next valid date (if one does not already exist in the same series).
+     * occurrence on the next valid date strictly keyed by stable (seriesId, dateKey) —
+     * never by task title, and serialized to prevent duplicate concurrent generation.
      */
     fun toggleTaskDone(context: Context, taskId: Long, done: Boolean): Pair<EnrichedTask?, String?> {
-        val dao = AppDatabase.getDatabase(context).systemDao()
-        val existing = dao.getAllTodos().firstOrNull { it.id == taskId } ?: return null to null
-        val updated = existing.copy(isDone = done)
-        dao.updateTodo(updated)
+        var createdNextTask: EnrichedTask? = null
+        val (enriched, nextOccurrenceDateKey) = synchronized(taskMutationLock) {
+            FocusGuardApp.ensureRoomMainThreadQueries(context)
+            val dao = AppDatabase.getDatabase(context).systemDao()
+            val existing = dao.getAllTodos().firstOrNull { it.id == taskId } ?: return null to null
+            val updated = existing.copy(isDone = done)
+            dao.updateTodo(updated)
 
-        val map = loadAllTaskMeta(context)
-        val meta = map[taskId] ?: TaskMeta()
-        val enriched = EnrichedTask(updated, meta, isTaskOverdue(context, updated, meta))
+            val map = loadAllTaskMeta(context)
+            val rawMeta = map[taskId] ?: TaskMeta()
+            var meta = rawMeta
+            var metaChanged = false
 
-        var nextOccurrenceDateKey: String? = null
-        if (done && meta.recurrence != TaskRecurrence.NONE) {
-            val nextDate = computeNextRecurrenceDate(existing.dateKey, meta.recurrence)
-            val existingNextDayTodos = dao.getTodosForDate(nextDate)
-            val alreadyExists = existingNextDayTodos.any { t ->
-                val tm = map[t.id]
-                (meta.seriesId != null && tm?.seriesId == meta.seriesId) ||
-                    t.text.equals(existing.text, ignoreCase = true)
-            }
-            if (!alreadyExists) {
-                createTask(
-                    context = context,
-                    dateKey = nextDate,
-                    title = existing.text,
-                    priority = meta.priority,
-                    dueTimeMinutes = meta.dueTimeMinutes,
-                    reminderEnabled = meta.reminderEnabled,
+            var nextDateKey: String? = null
+            if (done && meta.recurrence != TaskRecurrence.NONE) {
+                val effectiveSeriesId = meta.seriesId ?: UUID.randomUUID().toString().take(8).also {
+                    meta = meta.copy(seriesId = it)
+                    metaChanged = true
+                }
+                val effectiveAnchorDay = if (meta.recurrence == TaskRecurrence.MONTHLY) {
+                    meta.seriesAnchorDay ?: dayOfMonthFromDateKey(existing.dateKey).also {
+                        meta = meta.copy(seriesAnchorDay = it)
+                        metaChanged = true
+                    }
+                } else {
+                    meta.seriesAnchorDay
+                }
+
+                if (metaChanged) {
+                    map[taskId] = meta
+                    persistAllTaskMeta(context, map)
+                }
+
+                val nextDate = computeNextRecurrenceDate(
+                    fromDateKey = existing.dateKey,
                     recurrence = meta.recurrence,
-                    seriesId = meta.seriesId
+                    anchorDayOfMonth = effectiveAnchorDay
                 )
-                nextOccurrenceDateKey = nextDate
+                val existingNextDayTodos = dao.getTodosForDate(nextDate)
+                // Deduplicate STRICTLY by stable series identity + target occurrence date (never by title)
+                val alreadyExists = existingNextDayTodos.any { t ->
+                    map[t.id]?.seriesId == effectiveSeriesId
+                }
+                if (!alreadyExists) {
+                    val now = System.currentTimeMillis()
+                    val newId = dao.insertTodo(
+                        TodoItem(
+                            id = 0L,
+                            dateKey = nextDate,
+                            text = existing.text,
+                            isDone = false,
+                            createdAt = now
+                        )
+                    )
+                    val nextMeta = TaskMeta(
+                        priority = meta.priority,
+                        dueTimeMinutes = meta.dueTimeMinutes,
+                        reminderEnabled = meta.reminderEnabled && meta.dueTimeMinutes != null,
+                        recurrence = meta.recurrence,
+                        seriesId = effectiveSeriesId,
+                        seriesAnchorDay = effectiveAnchorDay
+                    )
+                    map[newId] = nextMeta
+                    persistAllTaskMeta(context, map)
+                    val nextItem = TodoItem(newId, nextDate, existing.text, false, now)
+                    createdNextTask = EnrichedTask(nextItem, nextMeta, isTaskOverdue(context, nextItem, nextMeta))
+                    nextDateKey = nextDate
+                }
             }
+
+            val currentEnriched = EnrichedTask(updated, meta, isTaskOverdue(context, updated, meta))
+            currentEnriched to nextDateKey
         }
 
         onTaskMutated(context, enriched)
+        createdNextTask?.let { onTaskMutated(context, it) }
         return enriched to nextOccurrenceDateKey
     }
 
     fun rescheduleTask(context: Context, taskId: Long, targetDateKey: String): EnrichedTask? {
-        val dao = AppDatabase.getDatabase(context).systemDao()
-        val existing = dao.getAllTodos().firstOrNull { it.id == taskId } ?: return null
-        if (existing.dateKey == targetDateKey) {
-            val m = loadAllTaskMeta(context)[taskId] ?: TaskMeta()
-            return EnrichedTask(existing, m, isTaskOverdue(context, existing, m))
+        val enriched = synchronized(taskMutationLock) {
+            FocusGuardApp.ensureRoomMainThreadQueries(context)
+            val dao = AppDatabase.getDatabase(context).systemDao()
+            val existing = dao.getAllTodos().firstOrNull { it.id == taskId } ?: return null
+            if (existing.dateKey == targetDateKey) {
+                val m = loadAllTaskMeta(context)[taskId] ?: TaskMeta()
+                return EnrichedTask(existing, m, isTaskOverdue(context, existing, m))
+            }
+            val moved = existing.copy(dateKey = targetDateKey)
+            dao.updateTodo(moved)
+
+            val map = loadAllTaskMeta(context)
+            val prev = map[taskId] ?: TaskMeta()
+            val nextMeta = prev.copy(rescheduledFrom = prev.rescheduledFrom ?: existing.dateKey)
+            map[taskId] = nextMeta
+            persistAllTaskMeta(context, map)
+
+            EnrichedTask(moved, nextMeta, isTaskOverdue(context, moved, nextMeta))
         }
-        val moved = existing.copy(dateKey = targetDateKey)
-        dao.updateTodo(moved)
-
-        val map = loadAllTaskMeta(context)
-        val prev = map[taskId] ?: TaskMeta()
-        val nextMeta = prev.copy(rescheduledFrom = prev.rescheduledFrom ?: existing.dateKey)
-        map[taskId] = nextMeta
-        persistAllTaskMeta(context, map)
-
-        val enriched = EnrichedTask(moved, nextMeta, isTaskOverdue(context, moved, nextMeta))
         onTaskMutated(context, enriched)
         return enriched
     }
@@ -813,11 +885,14 @@ object DisciplineDataRepository {
     }
 
     fun deleteTask(context: Context, taskId: Long) {
-        val dao = AppDatabase.getDatabase(context).systemDao()
-        dao.deleteTodo(taskId)
-        val map = loadAllTaskMeta(context)
-        if (map.remove(taskId) != null) {
-            persistAllTaskMeta(context, map)
+        synchronized(taskMutationLock) {
+            FocusGuardApp.ensureRoomMainThreadQueries(context)
+            val dao = AppDatabase.getDatabase(context).systemDao()
+            dao.deleteTodo(taskId)
+            val map = loadAllTaskMeta(context)
+            if (map.remove(taskId) != null) {
+                persistAllTaskMeta(context, map)
+            }
         }
         taskReminderHook?.invoke(context, taskId, null)
         try {
@@ -825,7 +900,14 @@ object DisciplineDataRepository {
         } catch (_: Throwable) {}
     }
 
-    fun computeNextRecurrenceDate(fromDateKey: String, recurrence: TaskRecurrence): String {
+    fun computeNextRecurrenceDate(fromDateKey: String, recurrence: TaskRecurrence): String =
+        computeNextRecurrenceDate(fromDateKey, recurrence, null)
+
+    fun computeNextRecurrenceDate(
+        fromDateKey: String,
+        recurrence: TaskRecurrence,
+        anchorDayOfMonth: Int?
+    ): String {
         val cal = parseDateKeyToCalendar(fromDateKey)
         when (recurrence) {
             TaskRecurrence.DAILY -> cal.add(Calendar.DAY_OF_YEAR, 1)
@@ -835,6 +917,13 @@ object DisciplineDataRepository {
                     cal.add(Calendar.DAY_OF_YEAR, 1)
                     val dow = cal.get(Calendar.DAY_OF_WEEK)
                 } while (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY)
+            }
+            TaskRecurrence.MONTHLY -> {
+                val targetDay = (anchorDayOfMonth ?: cal.get(Calendar.DAY_OF_MONTH)).coerceIn(1, 31)
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                cal.add(Calendar.MONTH, 1)
+                val maxDayInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                cal.set(Calendar.DAY_OF_MONTH, minOf(targetDay, maxDayInMonth))
             }
             TaskRecurrence.NONE -> cal.add(Calendar.DAY_OF_YEAR, 1)
         }

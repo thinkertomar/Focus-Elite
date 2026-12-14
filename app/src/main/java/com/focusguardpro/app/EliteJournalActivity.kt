@@ -24,11 +24,14 @@ import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Day One-inspired distraction-free Daily Journal & Searchable Chronological History.
@@ -104,8 +107,33 @@ class EliteJournalActivity : AppCompatActivity(), SelfThemedDisciplineActivity {
     private lateinit var historyListContainer: LinearLayout
     private lateinit var tvHistoryCount: TextView
 
+    private data class EditorSnapshot(
+        val dateKey: String,
+        val text: String,
+        val mood: String,
+        val energy: Int,
+        val tags: List<String>
+    )
+
+    private var editorLoadJob: Job? = null
+    private val editorLoadGeneration = AtomicLong(0L)
+    private var historyLoadJob: Job? = null
+    private val historyLoadGeneration = AtomicLong(0L)
+    private val writeSeqCounter = AtomicLong(0L)
+    private val latestExplicitWriteSeqByDate = ConcurrentHashMap<String, Long>()
+
     private val autoDraftHandler = Handler(Looper.getMainLooper())
-    private val autoDraftRunnable = Runnable { persistDraftAsync() }
+    private val autoDraftRunnable = Runnable { persistDraftAsync(captureEditorSnapshot()) }
+
+    private fun captureEditorSnapshot(dateKey: String = selectedDateKey): EditorSnapshot {
+        return EditorSnapshot(
+            dateKey = dateKey,
+            text = etJournalBody.text?.toString() ?: "",
+            mood = selectedMood,
+            energy = selectedEnergy,
+            tags = selectedTags.toList()
+        )
+    }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -131,7 +159,7 @@ class EliteJournalActivity : AppCompatActivity(), SelfThemedDisciplineActivity {
         super.onPause()
         autoDraftHandler.removeCallbacks(autoDraftRunnable)
         if (hasUnsavedChanges) {
-            persistDraftAsync()
+            persistDraftAsync(captureEditorSnapshot())
         }
     }
 
@@ -316,7 +344,7 @@ class EliteJournalActivity : AppCompatActivity(), SelfThemedDisciplineActivity {
             setOnClickListener {
                 val tk = DisciplineDataRepository.todayKey(this@EliteJournalActivity)
                 if (tk != selectedDateKey) {
-                    if (hasUnsavedChanges) persistDraftAsync()
+                    if (hasUnsavedChanges) persistDraftAsync(captureEditorSnapshot(selectedDateKey))
                     selectedDateKey = tk
                     loadEditorForDate(selectedDateKey)
                 }
@@ -701,7 +729,7 @@ class EliteJournalActivity : AppCompatActivity(), SelfThemedDisciplineActivity {
     private fun switchMode(mode: String) {
         val d = resources.displayMetrics.density
         if (currentMode == MODE_WRITE && mode == MODE_HISTORY && hasUnsavedChanges) {
-            persistDraftAsync()
+            persistDraftAsync(captureEditorSnapshot(selectedDateKey))
         }
         currentMode = mode
         val isWrite = mode == MODE_WRITE
@@ -720,17 +748,20 @@ class EliteJournalActivity : AppCompatActivity(), SelfThemedDisciplineActivity {
     }
 
     private fun navigateDateBy(deltaDays: Int) {
-        if (hasUnsavedChanges) persistDraftAsync()
+        if (hasUnsavedChanges) persistDraftAsync(captureEditorSnapshot(selectedDateKey))
         selectedDateKey = DisciplineDataRepository.addDays(selectedDateKey, deltaDays)
         loadEditorForDate(selectedDateKey)
     }
 
     private fun loadEditorForDate(dateKey: String) {
         autoDraftHandler.removeCallbacks(autoDraftRunnable)
+        editorLoadJob?.cancel()
+        val requestGen = editorLoadGeneration.incrementAndGet()
+
         tvDatePrimary.text = DisciplineDataRepository.formatFriendlyDate(dateKey, this)
         tvDateSub.text = DisciplineDataRepository.formatFullDate(dateKey)
 
-        lifecycleScope.launch {
+        editorLoadJob = lifecycleScope.launch {
             val loaded = try {
                 withContext(Dispatchers.IO) {
                     val saved = DisciplineDataRepository.getJournalEntry(this@EliteJournalActivity, dateKey)
@@ -742,7 +773,9 @@ class EliteJournalActivity : AppCompatActivity(), SelfThemedDisciplineActivity {
             } catch (_: Throwable) {
                 null to null
             }
-            if (isFinishing || isDestroyed) return@launch
+            if (isFinishing || isDestroyed || requestGen != editorLoadGeneration.get() || dateKey != selectedDateKey) {
+                return@launch
+            }
             val saved = loaded.first
             val draft = loaded.second
 
@@ -838,19 +871,24 @@ class EliteJournalActivity : AppCompatActivity(), SelfThemedDisciplineActivity {
         }
     }
 
-    private fun persistDraftAsync() {
-        val dk = selectedDateKey
-        val text = etJournalBody.text?.toString() ?: ""
-        val mood = selectedMood
-        val energy = selectedEnergy
-        val tags = selectedTags.toList()
+    private fun persistDraftAsync(snapshot: EditorSnapshot) {
+        val draftSeq = writeSeqCounter.incrementAndGet()
         lifecycleScope.launch(Dispatchers.IO) {
             try {
+                // Never allow an older draft write to overwrite a newer explicit save/discard/delete for the same date
+                val explicitSeq = latestExplicitWriteSeqByDate[snapshot.dateKey] ?: 0L
+                if (draftSeq < explicitSeq) return@launch
+
                 DisciplineDataRepository.saveJournalDraft(
-                    this@EliteJournalActivity, dk, text, mood, energy, tags
+                    this@EliteJournalActivity,
+                    snapshot.dateKey,
+                    snapshot.text,
+                    snapshot.mood,
+                    snapshot.energy,
+                    snapshot.tags
                 )
                 withContext(Dispatchers.Main) {
-                    if (!isFinishing && !isDestroyed && dk == selectedDateKey && hasUnsavedChanges) {
+                    if (!isFinishing && !isDestroyed && snapshot.dateKey == selectedDateKey && hasUnsavedChanges) {
                         setStatusPill("Draft saved locally", theme.holidayAmber)
                     }
                 }
@@ -861,55 +899,72 @@ class EliteJournalActivity : AppCompatActivity(), SelfThemedDisciplineActivity {
     }
 
     private fun discardDraftAndReload() {
+        autoDraftHandler.removeCallbacks(autoDraftRunnable)
         val dk = selectedDateKey
+        latestExplicitWriteSeqByDate[dk] = writeSeqCounter.incrementAndGet()
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 DisciplineDataRepository.clearJournalDraft(this@EliteJournalActivity, dk)
             }
-            loadEditorForDate(dk)
+            if (isFinishing || isDestroyed) return@launch
+            if (dk == selectedDateKey) {
+                loadEditorForDate(dk)
+            }
             Toast.makeText(this@EliteJournalActivity, "Draft discarded", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun saveCurrentEntryExplicitly() {
         autoDraftHandler.removeCallbacks(autoDraftRunnable)
-        val dk = selectedDateKey
-        val text = etJournalBody.text?.toString()?.trim() ?: ""
-        val mood = selectedMood
-        val energy = selectedEnergy
-        val tags = selectedTags.toList()
+        val snapshot = captureEditorSnapshot(selectedDateKey)
+        val trimmedText = snapshot.text.trim()
+        val dk = snapshot.dateKey
+        latestExplicitWriteSeqByDate[dk] = writeSeqCounter.incrementAndGet()
 
         lifecycleScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 DisciplineDataRepository.saveJournalEntry(
-                    this@EliteJournalActivity, dk, text, mood, energy, tags
+                    this@EliteJournalActivity,
+                    dk,
+                    trimmedText,
+                    snapshot.mood,
+                    snapshot.energy,
+                    snapshot.tags
                 )
             }
-            lastSavedNote = saved.note
-            lastSavedMood = saved.meta.mood
-            lastSavedEnergy = saved.meta.energy
-            lastSavedTags = saved.meta.tags.toSet()
-            hasUnsavedChanges = false
-            tvDiscardDraft.visibility = View.GONE
-            btnDeleteEntry.visibility = if (saved.note.isNotBlank() || saved.meta.mood.isNotBlank() || saved.meta.energy > 0) View.VISIBLE else View.GONE
-            val timeStr = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(saved.lastUpdated))
-            setStatusPill("Saved · $timeStr", theme.stepGreen)
+            if (isFinishing || isDestroyed) return@launch
+            if (dk == selectedDateKey) {
+                lastSavedNote = saved.note
+                lastSavedMood = saved.meta.mood
+                lastSavedEnergy = saved.meta.energy
+                lastSavedTags = saved.meta.tags.toSet()
+                hasUnsavedChanges = false
+                tvDiscardDraft.visibility = View.GONE
+                btnDeleteEntry.visibility = if (saved.note.isNotBlank() || saved.meta.mood.isNotBlank() || saved.meta.energy > 0) View.VISIBLE else View.GONE
+                val timeStr = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(saved.lastUpdated))
+                setStatusPill("Saved · $timeStr", theme.stepGreen)
+            }
             Toast.makeText(this@EliteJournalActivity, "Journal entry saved", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun confirmDeleteEntry() {
+        val dk = selectedDateKey
         AlertDialog.Builder(this)
             .setTitle("Delete Journal Entry?")
-            .setMessage("Delete your journal note and tags for ${DisciplineDataRepository.formatFriendlyDate(selectedDateKey, this)}? Any scheduled holiday on this date will be preserved.")
+            .setMessage("Delete your journal note and tags for ${DisciplineDataRepository.formatFriendlyDate(dk, this)}? Any scheduled holiday on this date will be preserved.")
             .setPositiveButton("Delete") { _, _ ->
-                val dk = selectedDateKey
+                autoDraftHandler.removeCallbacks(autoDraftRunnable)
+                latestExplicitWriteSeqByDate[dk] = writeSeqCounter.incrementAndGet()
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
                         DisciplineDataRepository.deleteJournalEntry(this@EliteJournalActivity, dk)
                     }
+                    if (isFinishing || isDestroyed) return@launch
                     Toast.makeText(this@EliteJournalActivity, "Journal entry deleted", Toast.LENGTH_SHORT).show()
-                    loadEditorForDate(dk)
+                    if (dk == selectedDateKey) {
+                        loadEditorForDate(dk)
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -1087,7 +1142,9 @@ class EliteJournalActivity : AppCompatActivity(), SelfThemedDisciplineActivity {
         val q = searchQuery
         val mood = historyMoodFilter
         val tagged = historyTaggedOnly
-        lifecycleScope.launch {
+        historyLoadJob?.cancel()
+        val requestGen = historyLoadGeneration.incrementAndGet()
+        historyLoadJob = lifecycleScope.launch {
             val entries = try {
                 withContext(Dispatchers.IO) {
                     DisciplineDataRepository.searchJournalRecords(
@@ -1099,7 +1156,7 @@ class EliteJournalActivity : AppCompatActivity(), SelfThemedDisciplineActivity {
             } catch (_: Throwable) {
                 emptyList()
             }
-            if (isFinishing || isDestroyed) return@launch
+            if (isFinishing || isDestroyed || requestGen != historyLoadGeneration.get()) return@launch
             renderHistoryList(entries)
         }
     }

@@ -24,6 +24,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
@@ -60,12 +61,22 @@ object UsageStatsHelper {
     private val isComputingTodayOnThread = ThreadLocal<Boolean>()
     private val historicalLocks = ConcurrentHashMap<String, Any>()
 
+    // Testability clock/timezone hooks (default to real device time and timezone in production)
+    @Volatile
+    internal var clockMsProvider: () -> Long = { System.currentTimeMillis() }
+    @Volatile
+    internal var timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() }
+
     private val dayKeyFmtLocal = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
     }
 
-    private fun formatDayKey(tsMs: Long): String =
-        dayKeyFmtLocal.get()?.format(Date(tsMs)) ?: SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(tsMs))
+    internal fun formatDayKey(tsMs: Long): String {
+        val tz = timeZoneProvider()
+        val fmt = dayKeyFmtLocal.get() ?: SimpleDateFormat("yyyyMMdd", Locale.US).also { dayKeyFmtLocal.set(it) }
+        fmt.timeZone = tz
+        return fmt.format(Date(tsMs))
+    }
 
     /**
      * In-memory incremental state machine checkpoint for Today's UsageEvents.
@@ -73,7 +84,11 @@ object UsageStatsHelper {
      * subsequent refreshes query ONLY the tiny delta window [lastEventTimeMs..now], cutting
      * Binder IPC and CPU cost from ~500–1200ms down to ~3–15ms while remaining 100% exact.
      */
-    private class TodayEventCheckpoint(val dayStartMs: Long) {
+    private class TodayEventCheckpoint(
+        val dayStartMs: Long,
+        val dayKey: String,
+        val timeZoneId: String
+    ) {
         var lastEventTimeMs: Long = 0L
         val seenSigsAtLastTs = HashSet<String>(8)
 
@@ -261,6 +276,12 @@ object UsageStatsHelper {
     private var cachedTodaySnapshot: WellbeingSnapshot? = null
 
     @Volatile
+    private var cachedTodayDayKey: String? = null
+
+    @Volatile
+    private var cachedTodayTimeZoneId: String? = null
+
+    @Volatile
     private var cachedTodayTimestampMs: Long = 0L
 
     @Volatile
@@ -290,7 +311,23 @@ object UsageStatsHelper {
     fun resetIncrementalCheckpoint() {
         synchronized(computeLock) {
             todayCheckpoint = null
+            cachedTodaySnapshot = null
+            cachedTodayDayKey = null
+            cachedTodayTimeZoneId = null
             cachedTodayTimestampMs = 0L
+        }
+    }
+
+    fun isRefreshingTodayNow(): Boolean = isRefreshingToday.get()
+
+    fun hasFreshTodaySnapshot(context: Context? = null): Boolean = getCachedTodaySnapshot(context) != null
+
+    internal fun seedCachedTodaySnapshotForTest(snap: WellbeingSnapshot, tzId: String, tsMs: Long) {
+        synchronized(computeLock) {
+            cachedTodaySnapshot = snap
+            cachedTodayDayKey = formatDayKey(snap.startMs)
+            cachedTodayTimeZoneId = tzId
+            cachedTodayTimestampMs = tsMs
         }
     }
 
@@ -320,19 +357,42 @@ object UsageStatsHelper {
     }
 
     fun getCachedTodaySnapshot(context: Context? = null): WellbeingSnapshot? {
-        val inMem = cachedTodaySnapshot
         val (todayStart, _) = todayRange()
-        if (inMem != null && kotlin.math.abs(inMem.startMs - todayStart) < 60_000L) {
-            return inMem
+        val todayDayKey = formatDayKey(todayStart)
+        val currentTzId = timeZoneProvider().id
+
+        val inMem = cachedTodaySnapshot
+        if (inMem != null) {
+            val matchesToday = cachedTodayDayKey == todayDayKey &&
+                cachedTodayTimeZoneId == currentTzId &&
+                formatDayKey(inMem.startMs) == todayDayKey &&
+                kotlin.math.abs(inMem.startMs - todayStart) < 60_000L
+            if (matchesToday) {
+                return inMem
+            }
+            // Midnight rollover or timezone shift: immediately evict stale snapshot instead of returning yesterday's data!
+            synchronized(computeLock) {
+                if (cachedTodaySnapshot === inMem) {
+                    cachedTodaySnapshot = null
+                    cachedTodayDayKey = null
+                    cachedTodayTimeZoneId = null
+                    cachedTodayTimestampMs = 0L
+                    todayCheckpoint = null
+                }
+            }
         }
         if (context != null) {
-            val warm = loadWarmSnapshotFromPrefs(context, todayStart)
+            val warm = loadWarmSnapshotFromPrefs(context, todayStart, todayDayKey, currentTzId)
             if (warm != null) {
-                cachedTodaySnapshot = warm
+                synchronized(computeLock) {
+                    cachedTodaySnapshot = warm
+                    cachedTodayDayKey = todayDayKey
+                    cachedTodayTimeZoneId = currentTzId
+                }
                 return warm
             }
         }
-        return inMem
+        return null
     }
 
     private fun getHomeLauncherPackages(context: Context): Set<String> {
@@ -448,8 +508,10 @@ object UsageStatsHelper {
      *   [computeLock] so system_server is never flooded with parallel UsageEvents scans.
      */
     fun getTodayWellbeingSnapshot(context: Context, forceRefresh: Boolean = false): WellbeingSnapshot {
-        val now = System.currentTimeMillis()
+        val now = clockMsProvider()
         val (start, end) = todayRange()
+        val expectedDayKey = formatDayKey(start)
+        val expectedTzId = timeZoneProvider().id
         val existing = getCachedTodaySnapshot(context)
 
         // Re-entrancy guard: never recursively re-enter computeTodayIncremental on the same thread
@@ -469,10 +531,15 @@ object UsageStatsHelper {
 
         // Background thread path: serialize computation so 2+ IO threads never stampede UsageStatsService
         synchronized(computeLock) {
-            val recheckNow = System.currentTimeMillis()
+            val recheckNow = clockMsProvider()
+            val (recheckStart, recheckEnd) = todayRange()
+            val recheckDayKey = formatDayKey(recheckStart)
+            val recheckTzId = timeZoneProvider().id
             val recheckCached = cachedTodaySnapshot
             if (!forceRefresh && recheckCached != null &&
-                kotlin.math.abs(recheckCached.startMs - start) < 60_000L &&
+                cachedTodayDayKey == recheckDayKey &&
+                cachedTodayTimeZoneId == recheckTzId &&
+                kotlin.math.abs(recheckCached.startMs - recheckStart) < 60_000L &&
                 (recheckNow - cachedTodayTimestampMs) <= SNAPSHOT_CACHE_TTL_MS
             ) {
                 return recheckCached
@@ -480,23 +547,32 @@ object UsageStatsHelper {
 
             isComputingTodayOnThread.set(true)
             val fresh = try {
-                computeTodayIncremental(context.applicationContext, start, end, includeYesterdayComparison = true)
+                computeTodayIncremental(context.applicationContext, recheckStart, recheckEnd, includeYesterdayComparison = true)
             } finally {
                 isComputingTodayOnThread.set(false)
             }
-            cachedTodaySnapshot = fresh
-            cachedTodayTimestampMs = System.currentTimeMillis()
-            persistWarmSnapshotAsync(context.applicationContext, fresh)
+
+            // Guard against midnight rollover / timezone change occurring mid-computation
+            val (postStart, _) = todayRange()
+            val postDayKey = formatDayKey(postStart)
+            val postTzId = timeZoneProvider().id
+            if (postDayKey == recheckDayKey && postTzId == recheckTzId) {
+                cachedTodaySnapshot = fresh
+                cachedTodayDayKey = recheckDayKey
+                cachedTodayTimeZoneId = recheckTzId
+                cachedTodayTimestampMs = clockMsProvider()
+                persistWarmSnapshotAsync(context.applicationContext, fresh, recheckDayKey, recheckTzId)
+            }
             return fresh
         }
     }
 
-    private fun persistWarmSnapshotAsync(appCtx: Context, snap: WellbeingSnapshot) {
-        val now = System.currentTimeMillis()
+    private fun persistWarmSnapshotAsync(appCtx: Context, snap: WellbeingSnapshot, dayKey: String, tzId: String) {
+        val now = clockMsProvider()
         if ((now - lastWarmSaveMs) < 10_000L) return
         lastWarmSaveMs = now
         bgScope.launch {
-            saveWarmSnapshotToPrefs(appCtx, snap)
+            saveWarmSnapshotToPrefs(appCtx, snap, dayKey, tzId)
         }
     }
 
@@ -505,17 +581,25 @@ object UsageStatsHelper {
         val appCtx = context.applicationContext
         bgScope.launch {
             try {
-                val (start, end) = todayRange()
                 synchronized(computeLock) {
+                    val (start, end) = todayRange()
+                    val dayKey = formatDayKey(start)
+                    val tzId = timeZoneProvider().id
                     isComputingTodayOnThread.set(true)
                     val fresh = try {
                         computeTodayIncremental(appCtx, start, end, includeYesterdayComparison = true)
                     } finally {
                         isComputingTodayOnThread.set(false)
                     }
-                    cachedTodaySnapshot = fresh
-                    cachedTodayTimestampMs = System.currentTimeMillis()
-                    persistWarmSnapshotAsync(appCtx, fresh)
+                    // Only write into today's cache if midnight or timezone did not change mid-refresh
+                    val (postStart, _) = todayRange()
+                    if (formatDayKey(postStart) == dayKey && timeZoneProvider().id == tzId) {
+                        cachedTodaySnapshot = fresh
+                        cachedTodayDayKey = dayKey
+                        cachedTodayTimeZoneId = tzId
+                        cachedTodayTimestampMs = clockMsProvider()
+                        persistWarmSnapshotAsync(appCtx, fresh, dayKey, tzId)
+                    }
                 }
             } catch (_: Throwable) {
             } finally {
@@ -558,15 +642,19 @@ object UsageStatsHelper {
         }
 
         val existingCp = todayCheckpoint
+        val currentDayKey = formatDayKey(start)
+        val currentTzId = timeZoneProvider().id
         val canUseIncremental = existingCp != null &&
             existingCp.dayStartMs == start &&
+            existingCp.dayKey == currentDayKey &&
+            existingCp.timeZoneId == currentTzId &&
             existingCp.lastEventTimeMs > 0L &&
             end >= existingCp.lastEventTimeMs
 
         val cp = if (canUseIncremental) {
             existingCp!!
         } else {
-            TodayEventCheckpoint(start).also { todayCheckpoint = it }
+            TodayEventCheckpoint(start, currentDayKey, currentTzId).also { todayCheckpoint = it }
         }
 
         val queryStart = if (canUseIncremental) {
@@ -1623,13 +1711,20 @@ object UsageStatsHelper {
         )
     }
 
-    private fun distributeIntoHours(segStart: Long, segEnd: Long, dayStart: Long, hourlyMs: LongArray) {
-        var cursor = segStart
+    internal fun distributeIntoHours(segStart: Long, segEnd: Long, dayStart: Long, hourlyMs: LongArray) {
+        if (segEnd <= segStart) return
+        val cal = Calendar.getInstance(timeZoneProvider())
+        var cursor = max(segStart, dayStart)
         while (cursor < segEnd) {
-            val offsetMs = (cursor - dayStart).coerceAtLeast(0L)
-            val hourIdx = (offsetMs / 3_600_000L).toInt()
+            cal.timeInMillis = cursor
+            val hourIdx = cal.get(Calendar.HOUR_OF_DAY)
             if (hourIdx !in 0..23) break
-            val hourBucketEnd = dayStart + (hourIdx + 1) * 3_600_000L
+            // Compute next local wall-clock hour boundary cleanly across DST transitions
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            cal.add(Calendar.HOUR_OF_DAY, 1)
+            val hourBucketEnd = max(cal.timeInMillis, cursor + 1L)
             val sliceEnd = min(segEnd, hourBucketEnd)
             if (sliceEnd > cursor) {
                 hourlyMs[hourIdx] = min(3_600_000L, hourlyMs[hourIdx] + (sliceEnd - cursor))
@@ -1638,6 +1733,29 @@ object UsageStatsHelper {
                 break
             }
         }
+    }
+
+    internal fun dayRangeForDaysAgo(
+        daysAgo: Int,
+        nowMs: Long = clockMsProvider(),
+        tz: TimeZone = timeZoneProvider()
+    ): Pair<Long, Long> {
+        val cal = Calendar.getInstance(tz).apply {
+            timeInMillis = nowMs
+            add(Calendar.DAY_OF_YEAR, -daysAgo)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val dStart = cal.timeInMillis
+        val dEnd = if (daysAgo == 0) {
+            nowMs.coerceAtLeast(dStart + 1L)
+        } else {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+            (cal.timeInMillis - 1L).coerceAtLeast(dStart + 1L)
+        }
+        return dStart to dEnd
     }
 
     data class WeeklyDayRange(
@@ -1684,7 +1802,15 @@ object UsageStatsHelper {
                 historicalSnapshotCache[dayKey]?.let { return it }
             }
 
-            val prevDayStart = start - 86_400_000L
+            val prevDayCal = Calendar.getInstance(timeZoneProvider()).apply {
+                timeInMillis = start
+                add(Calendar.DAY_OF_YEAR, -1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val prevDayStart = prevDayCal.timeInMillis
             val computed = computeWellbeingRange(context, start, end, includeYesterdayComparison = false)
             val prevTotal = if (end <= todayStart) {
                 val prevKey = formatDayKey(prevDayStart)
@@ -1817,26 +1943,19 @@ object UsageStatsHelper {
     ): List<WeeklyDayRange> = coroutineScope {
         if (!hasUsageAccess(context)) return@coroutineScope emptyList()
         val appCtx = context.applicationContext
-        val now = System.currentTimeMillis()
-        val cal = Calendar.getInstance()
+        val now = clockMsProvider()
+        val tz = timeZoneProvider()
 
         val descriptors = ArrayList<Triple<Int, Long, Long>>(7)
         for (daysAgo in 6 downTo 0) {
-            cal.timeInMillis = now
-            cal.add(Calendar.DAY_OF_YEAR, -daysAgo)
-            cal.set(Calendar.HOUR_OF_DAY, 0)
-            cal.set(Calendar.MINUTE, 0)
-            cal.set(Calendar.SECOND, 0)
-            cal.set(Calendar.MILLISECOND, 0)
-            val dStart = cal.timeInMillis
-            val dEnd = if (daysAgo == 0) now else (dStart + 86_400_000L - 1L)
+            val (dStart, dEnd) = dayRangeForDaysAgo(daysAgo, now, tz)
             descriptors.add(Triple(daysAgo, dStart, dEnd))
         }
 
         descriptors.map { (daysAgo, dStart, dEnd) ->
             async(Dispatchers.IO) {
-                val dayFmt = SimpleDateFormat("EEE", Locale.getDefault())
-                val fullFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+                val dayFmt = SimpleDateFormat("EEE", Locale.getDefault()).apply { timeZone = tz }
+                val fullFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).apply { timeZone = tz }
                 val shortLabel = if (daysAgo == 0) "Today" else dayFmt.format(Date(dStart))
                 val fullDateLabel = when (daysAgo) {
                     0 -> "Today • ${fullFmt.format(Date(dStart))}"
@@ -1870,20 +1989,13 @@ object UsageStatsHelper {
         // Main-thread safe non-blocking path: return cached totals immediately & warm asynchronously
         warmUpAsync(context)
         val result = ArrayList<WeeklyDayRange>(7)
-        val dayFmt = SimpleDateFormat("EEE", Locale.getDefault())
-        val fullFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
-        val cal = Calendar.getInstance()
-        val now = System.currentTimeMillis()
+        val tz = timeZoneProvider()
+        val dayFmt = SimpleDateFormat("EEE", Locale.getDefault()).apply { timeZone = tz }
+        val fullFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).apply { timeZone = tz }
+        val now = clockMsProvider()
 
         for (daysAgo in 6 downTo 0) {
-            cal.timeInMillis = now
-            cal.add(Calendar.DAY_OF_YEAR, -daysAgo)
-            cal.set(Calendar.HOUR_OF_DAY, 0)
-            cal.set(Calendar.MINUTE, 0)
-            cal.set(Calendar.SECOND, 0)
-            cal.set(Calendar.MILLISECOND, 0)
-            val dStart = cal.timeInMillis
-            val dEnd = if (daysAgo == 0) now else (dStart + 86_400_000L - 1L)
+            val (dStart, dEnd) = dayRangeForDaysAgo(daysAgo, now, tz)
             val shortLabel = if (daysAgo == 0) "Today" else dayFmt.format(Date(dStart))
             val fullDateLabel = when (daysAgo) {
                 0 -> "Today • ${fullFmt.format(Date(dStart))}"
@@ -2031,26 +2143,43 @@ object UsageStatsHelper {
         }
     }
 
-    private fun saveWarmSnapshotToPrefs(context: Context, snap: WellbeingSnapshot) {
+    private fun saveWarmSnapshotToPrefs(
+        context: Context,
+        snap: WellbeingSnapshot,
+        dayKey: String = formatDayKey(snap.startMs),
+        tzId: String = timeZoneProvider().id
+    ) {
         try {
             val jsonStr = serializeSnapshotToJson(snap).toString()
-            val dayKey = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(snap.startMs))
             context.getSharedPreferences(PREFS_WELLBEING_CACHE, Context.MODE_PRIVATE)
                 .edit()
                 .putString("today_snapshot_json", jsonStr)
                 .putLong("today_start_ms", snap.startMs)
+                .putString("today_day_key", dayKey)
+                .putString("today_tz_id", tzId)
                 .putString("snap_$dayKey", jsonStr)
                 .apply()
         } catch (_: Throwable) {}
     }
 
-    private fun loadWarmSnapshotFromPrefs(context: Context, expectedStartMs: Long): WellbeingSnapshot? {
+    private fun loadWarmSnapshotFromPrefs(
+        context: Context,
+        expectedStartMs: Long,
+        expectedDayKey: String = formatDayKey(expectedStartMs),
+        expectedTzId: String = timeZoneProvider().id
+    ): WellbeingSnapshot? {
         return try {
             val prefs = context.getSharedPreferences(PREFS_WELLBEING_CACHE, Context.MODE_PRIVATE)
             val savedStart = prefs.getLong("today_start_ms", 0L)
+            val savedDayKey = prefs.getString("today_day_key", null)
+            val savedTzId = prefs.getString("today_tz_id", null)
             if (kotlin.math.abs(savedStart - expectedStartMs) > 60_000L) return null
+            if (savedDayKey != null && savedDayKey != expectedDayKey) return null
+            if (savedTzId != null && savedTzId != expectedTzId) return null
             val raw = prefs.getString("today_snapshot_json", null) ?: return null
-            deserializeSnapshotFromJson(JSONObject(raw), expectedStartMs)
+            val snap = deserializeSnapshotFromJson(JSONObject(raw), expectedStartMs)
+            if (formatDayKey(snap.startMs) != expectedDayKey) return null
+            snap
         } catch (_: Throwable) {
             null
         }
@@ -2130,14 +2259,16 @@ object UsageStatsHelper {
     }
 
     fun todayRange(): Pair<Long, Long> {
-        val cal = Calendar.getInstance().apply {
+        val now = clockMsProvider()
+        val cal = Calendar.getInstance(timeZoneProvider()).apply {
+            timeInMillis = now
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
         val start = cal.timeInMillis
-        val end = System.currentTimeMillis().coerceAtLeast(start + 1L)
+        val end = now.coerceAtLeast(start + 1L)
         return start to end
     }
 

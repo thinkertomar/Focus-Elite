@@ -1,13 +1,13 @@
 /* ══════════════════════════════════════════
-   JEE 99%ile Q-Bank · app.js  v2
-   Storage: Termux server → phone file
-   Fallback: localStorage
+   JEE 99%ile Q-Bank · app.js  v2 (Focus Elite Offline Edition)
+   Storage: On-device localStorage + Local Snapshots
    ══════════════════════════════════════════ */
 
-const LS_KEY    = 'jee_qbank_v2';
-const API       = 'http://localhost:3000/api';
-const SUBJECTS  = ['Physics', 'Chemistry', 'Mathematics'];
-const OPT_LABELS = ['A','B','C','D','E'];
+const LS_KEY         = 'jee_qbank_v2';
+const LS_BACKUPS_KEY = 'jee_qbank_v2_backups';
+const MAX_LOCAL_BACKUPS = 10;
+const SUBJECTS       = ['Physics', 'Chemistry', 'Mathematics'];
+const OPT_LABELS     = ['A','B','C','D','E'];
 
 // ─── STATE ───────────────────────────────────────────────────────────────────
 let state = {
@@ -18,7 +18,6 @@ let state = {
   searchQuery: '',
   searchMode: false,
   showProgress: false,
-  serverOnline: false,
 
   // Persisted data
   answers: {},
@@ -33,41 +32,40 @@ let state = {
   mockQids: [],
 };
 
-// ─── STORAGE LAYER ────────────────────────────────────────────────────────────
-// Tries server first, falls back to localStorage transparently
+// ─── STORAGE LAYER (100% LOCAL ON-DEVICE) ────────────────────────────────────
 
 let saveTimer = null;
-let lastSaveHash = '';
+let lastSaveSerialized = '';
+
+function sanitizePersistedPayload(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const answers = (raw.answers && typeof raw.answers === 'object' && !Array.isArray(raw.answers))
+    ? raw.answers
+    : {};
+  const bookmarks = Array.isArray(raw.bookmarks) ? raw.bookmarks : [];
+  const chapterStats = (raw.chapterStats && typeof raw.chapterStats === 'object' && !Array.isArray(raw.chapterStats))
+    ? raw.chapterStats
+    : {};
+  const theme = raw.theme === 'light' ? 'light' : 'dark';
+  return { answers, bookmarks, chapterStats, theme };
+}
 
 async function loadFromStorage() {
-  // Try server
-  try {
-    const res  = await fetch(API + '/progress', { signal: AbortSignal.timeout(3000) });
-    const json = await res.json();
-    if (json.ok && json.data) {
-      state.answers      = json.data.answers      || {};
-      state.bookmarks    = json.data.bookmarks    || [];
-      state.chapterStats = json.data.chapterStats || {};
-      state.theme        = json.data.theme        || 'dark';
-      console.log('[Storage] Loaded from server file');
-      // Also sync to localStorage as cache
-      localStorage.setItem(LS_KEY, JSON.stringify(getPersistedData()));
-      return;
-    }
-  } catch(e) {
-    console.log('[Storage] Server unavailable, using localStorage');
-  }
-  // Fallback localStorage
   try {
     const saved = localStorage.getItem(LS_KEY);
     if (saved) {
-      const d = JSON.parse(saved);
-      state.answers      = d.answers      || {};
-      state.bookmarks    = d.bookmarks    || [];
-      state.chapterStats = d.chapterStats || {};
-      state.theme        = d.theme        || 'dark';
+      const parsed = sanitizePersistedPayload(JSON.parse(saved));
+      if (parsed) {
+        state.answers      = parsed.answers;
+        state.bookmarks    = parsed.bookmarks;
+        state.chapterStats = parsed.chapterStats;
+        state.theme        = parsed.theme;
+        lastSaveSerialized = JSON.stringify(getPersistedData());
+      }
     }
-  } catch(e) {}
+  } catch (e) {
+    console.warn('[Storage] Failed reading local progress', e);
+  }
 }
 
 function getPersistedData() {
@@ -81,41 +79,24 @@ function getPersistedData() {
 
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(doSave, 1500); // debounce 1.5s
+  saveTimer = setTimeout(doSave, 800);
 }
 
 async function doSave() {
   const data = getPersistedData();
-  const hash = JSON.stringify(data).length; // lightweight change check
-  if (hash === lastSaveHash) return;
-  lastSaveHash = hash;
+  const serialized = JSON.stringify(data);
+  if (serialized === lastSaveSerialized) return;
 
   showSaveIndicator('saving');
-
-  // Always save to localStorage immediately
-  try { localStorage.setItem(LS_KEY, JSON.stringify(data)); } catch(e) {}
-
-  // Try saving to server (phone file)
-  if (state.serverOnline) {
-    try {
-      const res = await fetch(API + '/progress', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-        signal: AbortSignal.timeout(5000),
-      });
-      const json = await res.json();
-      if (json.ok) {
-        showSaveIndicator('saved', '✓ Saved to phone');
-        return;
-      }
-    } catch(e) {
-      console.warn('[Storage] Server save failed, kept in localStorage');
-      state.serverOnline = false;
-      updateServerStatus(false);
-    }
+  try {
+    localStorage.setItem(LS_KEY, serialized);
+    lastSaveSerialized = serialized;
+    updateLocalStorageStatus();
+    showSaveIndicator('saved', '✓ Saved on device');
+  } catch (e) {
+    console.warn('[Storage] Local save failed', e);
+    showSaveIndicator('saved', 'Storage full — clear old backups');
   }
-  showSaveIndicator('saved', '✓ Saved locally');
 }
 
 // ─── SAVE INDICATOR ───────────────────────────────────────────────────────────
@@ -126,120 +107,137 @@ function showSaveIndicator(type, text) {
   const txt  = document.getElementById('save-text');
   if (!el) return;
   el.className = 'save-indicator show ' + type;
-  dot.className = 'save-dot' + (type === 'saving' ? ' spin' : '');
-  txt.textContent = text || (type === 'saving' ? 'Saving…' : '✓ Saved');
+  if (dot) dot.className = 'save-dot' + (type === 'saving' ? ' spin' : '');
+  if (txt) txt.textContent = text || (type === 'saving' ? 'Saving…' : '✓ Saved');
   clearTimeout(saveHideTimer);
   if (type !== 'saving') {
     saveHideTimer = setTimeout(() => el.classList.remove('show'), 2500);
   }
 }
 
-// ─── SERVER STATUS ────────────────────────────────────────────────────────────
-async function checkServer() {
-  const dot  = document.getElementById('server-dot');
-  const text = document.getElementById('server-status-text');
-  const pathEl = document.getElementById('server-path');
-  if (dot) dot.className = 'server-dot checking';
-  if (text) text.textContent = 'Connecting…';
-
-  try {
-    const res  = await fetch(API + '/status', { signal: AbortSignal.timeout(3000) });
-    const json = await res.json();
-    if (json.ok) {
-      state.serverOnline = true;
-      updateServerStatus(true, json);
-      return true;
-    }
-  } catch(e) {}
-  state.serverOnline = false;
-  updateServerStatus(false);
-  return false;
-}
-
-function updateServerStatus(online, info) {
-  const dot    = document.getElementById('server-dot');
-  const text   = document.getElementById('server-status-text');
-  const pathEl = document.getElementById('server-path');
+// ─── LOCAL STORAGE STATUS & SNAPSHOT BACKUPS ─────────────────────────────────
+function updateLocalStorageStatus() {
+  const dot        = document.getElementById('server-dot');
+  const text       = document.getElementById('server-status-text');
+  const pathEl     = document.getElementById('server-path');
   const backupBtn  = document.getElementById('backup-btn');
   const backupsBtn = document.getElementById('backups-btn');
+  const answeredCount = Object.keys(state.answers || {}).length;
 
-  if (online && info) {
-    if (dot)  dot.className = 'server-dot online';
-    if (text) text.textContent = `Server online · ${info.answeredCount} answers saved`;
-    if (pathEl) pathEl.textContent = info.storageDir;
-    if (backupBtn)  backupBtn.style.display = '';
-    if (backupsBtn) backupsBtn.style.display = '';
-  } else if (online) {
-    if (dot)  dot.className = 'server-dot online';
-    if (text) text.textContent = 'Server online';
-  } else {
-    if (dot)  dot.className = 'server-dot offline';
-    if (text) text.textContent = 'Server offline — saving to browser only';
-    if (pathEl) pathEl.textContent = '';
-    if (backupBtn)  backupBtn.style.display  = 'none';
-    if (backupsBtn) backupsBtn.style.display = 'none';
+  if (dot)  dot.className = 'server-dot online';
+  if (text) text.textContent = `On-device offline storage · ${answeredCount} answers saved`;
+  if (pathEl) pathEl.textContent = 'Stored locally in Focus Elite';
+  if (backupBtn)  backupBtn.style.display = '';
+  if (backupsBtn) backupsBtn.style.display = '';
+}
+
+function readLocalBackups() {
+  try {
+    const raw = localStorage.getItem(LS_BACKUPS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
   }
+}
+
+function writeLocalBackups(list) {
+  localStorage.setItem(LS_BACKUPS_KEY, JSON.stringify(list.slice(0, MAX_LOCAL_BACKUPS)));
+}
+
+function escapeHtmlAttr(str) {
+  return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 async function manualBackup() {
   try {
-    const res  = await fetch(API + '/backup-now', { method: 'POST', signal: AbortSignal.timeout(3000) });
-    const json = await res.json();
-    if (json.ok) toast('📦 Backup saved to phone!');
-  } catch(e) { toast('Backup failed — server offline'); }
+    await doSave();
+    const payload = getPersistedData();
+    const serialized = JSON.stringify(payload);
+    const now = new Date();
+    const id = 'snap_' + now.getTime();
+    const label = now.toLocaleString();
+    const backups = readLocalBackups();
+    backups.unshift({
+      id,
+      name: label,
+      size: serialized.length,
+      answeredCount: Object.keys(payload.answers || {}).length,
+      data: payload,
+    });
+    writeLocalBackups(backups);
+    toast('📦 Local snapshot saved!');
+  } catch (e) {
+    toast('Snapshot save failed (storage quota reached)');
+  }
 }
 
 async function showBackups() {
   try {
-    const res  = await fetch(API + '/backups', { signal: AbortSignal.timeout(3000) });
-    const json = await res.json();
+    const backups = readLocalBackups();
     const list = document.getElementById('backups-list');
-    if (!json.ok || json.backups.length === 0) {
-      list.innerHTML = '<div style="color:var(--text3);font-size:0.85rem;padding:12px 0">No backups yet.</div>';
+    if (!list) return;
+    if (backups.length === 0) {
+      list.innerHTML = '<div style="color:var(--text3);font-size:0.85rem;padding:12px 0">No local snapshots yet. Tap "Backup" to create one.</div>';
     } else {
-      list.innerHTML = json.backups.map(b => {
-        const kb = (b.size / 1024).toFixed(1);
-        const name = b.name.replace('progress_','').replace('.json','').replace(/-/g,' ');
+      list.innerHTML = backups.map(b => {
+        const kb = ((b.size || 0) / 1024).toFixed(1);
+        const safeName = escapeHtmlAttr(b.name || b.id);
+        const safeId = escapeHtmlAttr(b.id);
+        const ans = typeof b.answeredCount === 'number' ? ` · ${b.answeredCount} answers` : '';
         return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">
           <div style="flex:1">
-            <div style="font-size:0.82rem;color:var(--text)">${name}</div>
-            <div style="font-size:0.72rem;color:var(--text3)">${kb} KB</div>
+            <div style="font-size:0.82rem;color:var(--text)">${safeName}</div>
+            <div style="font-size:0.72rem;color:var(--text3)">${kb} KB${ans}</div>
           </div>
-          <button class="btn btn-xs" onclick="restoreBackup('${b.name}')">Restore</button>
+          <button class="btn btn-xs" onclick="restoreBackup('${safeId}')">Restore</button>
         </div>`;
       }).join('');
     }
     document.getElementById('backups-modal').classList.add('open');
-  } catch(e) { toast('Cannot reach server'); }
+  } catch (e) {
+    toast('Unable to open local snapshots');
+  }
 }
 
-async function restoreBackup(filename) {
-  if (!confirm(`Restore from "${filename}"?\nThis will replace your current progress.`)) return;
+async function restoreBackup(backupId) {
+  const backups = readLocalBackups();
+  const target = backups.find(b => b.id === backupId);
+  if (!target) {
+    toast('Snapshot not found');
+    return;
+  }
+  const clean = sanitizePersistedPayload(target.data);
+  if (!clean) {
+    toast('Snapshot is invalid and was not applied');
+    return;
+  }
+  if (!confirm(`Restore snapshot from "${target.name}"?\nThis will replace your current local practice progress.`)) return;
   try {
-    const res  = await fetch(API + '/restore/' + filename, { method:'POST', signal: AbortSignal.timeout(3000) });
-    const json = await res.json();
-    if (json.ok) {
-      await loadFromStorage();
-      document.getElementById('backups-modal').classList.remove('open');
-      buildChapterList(state.subject);
-      updateSidebarFooter();
-      if (state.chapterIdx !== null) renderChapter(); else showWelcome();
-      toast('✓ Progress restored!');
-    }
-  } catch(e) { toast('Restore failed'); }
+    state.answers      = clean.answers;
+    state.bookmarks    = clean.bookmarks;
+    state.chapterStats = clean.chapterStats;
+    state.theme        = clean.theme;
+    const serialized = JSON.stringify(getPersistedData());
+    localStorage.setItem(LS_KEY, serialized);
+    lastSaveSerialized = serialized;
+    document.getElementById('backups-modal').classList.remove('open');
+    applyTheme();
+    updateLocalStorageStatus();
+    buildChapterList(state.subject);
+    updateSidebarFooter();
+    if (state.chapterIdx !== null) renderChapter(); else showWelcome();
+    toast('✓ Progress restored!');
+  } catch (e) {
+    toast('Restore failed');
+  }
 }
 
 // ─── BOOT ────────────────────────────────────────────────────────────────────
 async function boot() {
-  // Check server in background
-  checkServer().then(online => {
-    if (!online) {
-      // Retry once after 3s (server might still be starting)
-      setTimeout(() => checkServer(), 3000);
-    }
-  });
-
   await loadFromStorage();
+  updateLocalStorageStatus();
   applyTheme();
   buildChapterList('Physics');
   updateSidebarFooter();
@@ -251,9 +249,6 @@ async function boot() {
   document.addEventListener('keydown', onKeyDown);
   window.addEventListener('resize', onResize);
   onResize();
-
-  // Re-check server every 30s
-  setInterval(() => { if (!state.serverOnline) checkServer(); }, 30000);
 }
 
 // ─── THEME ───────────────────────────────────────────────────────────────────

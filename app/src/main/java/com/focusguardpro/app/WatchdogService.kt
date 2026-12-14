@@ -171,6 +171,9 @@ class WatchdogService : Service() {
         timeLimitManager = TimeLimitManager(this)
         createNotificationChannels()
         startForegroundWithCurrentType()
+        try {
+            FocusSessionManager.restoreIfNeeded(this)
+        } catch (_: Throwable) {}
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)

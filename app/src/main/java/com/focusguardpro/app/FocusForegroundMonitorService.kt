@@ -93,6 +93,8 @@ class FocusForegroundMonitorService : Service() {
                 Intent.ACTION_TIME_CHANGED,
                 Intent.ACTION_TIMEZONE_CHANGED -> {
                     SettingsTamperGuard.onSystemTimeChanged(this@FocusForegroundMonitorService)
+                    UsageStatsHelper.resetIncrementalCheckpoint()
+                    FocusSessionManager.restoreIfNeeded(this@FocusForegroundMonitorService)
                     updateNotification()
                     checkForegroundNow()
                 }
@@ -104,6 +106,7 @@ class FocusForegroundMonitorService : Service() {
         super.onCreate()
         FocusGuardApp.ensureRoomMainThreadQueries(this)
         SettingsTamperGuard.recordVerifiedHeartbeat(this)
+        FocusSessionManager.restoreIfNeeded(this)
         timeLimitManager = TimeLimitManager(this)
         createNotificationChannel()
         try {

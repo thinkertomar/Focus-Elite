@@ -38,7 +38,9 @@
         android:label="Focus Elite"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:largeHeap="true"
         android:extractNativeLibs="false"
         android:appComponentFactory="androidx.core.app.CoreComponentFactory"
@@ -60,7 +62,7 @@
             android:label="Focus Elite"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:exported="true"/>
+            android:exported="false"/>
         <activity
             android:name="com.focusguardpro.app.FocusSessionActivity"
             android:exported="false"/>
@@ -282,14 +284,14 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
-                <action android:name="com.focusguardpro.app.ACTION_TOGGLE_FOCUS"/>
-                <action android:name="com.focusguardpro.app.ACTION_QUICK_FOCUS"/>
-                <action android:name="com.focusguardpro.app.ACTION_REFRESH_WIDGET"/>
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_focus_info"/>
         </receiver>
+        <receiver
+            android:name="com.focusguardpro.app.EliteCommandWidgetActionReceiver"
+            android:exported="false"/>
         <receiver
             android:name="com.focusguardpro.app.notification.DailySummaryReceiver"
             android:exported="false"/>

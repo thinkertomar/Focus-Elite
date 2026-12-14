@@ -461,8 +461,16 @@ class FocusSessionActivity : AppCompatActivity() {
                         }
                         timerSubtext.text = "🟢 Active Flow (${snapshot.soundMode.displayName})"
                         intentionLabel.text = snapshot.intention
+                        if (selectedSoundMode != snapshot.soundMode) {
+                            selectedSoundMode = snapshot.soundMode
+                            setupSoundChips()
+                        }
                     }
                     FocusSessionManager.SessionState.PAUSED -> {
+                        val m = snapshot.remainingSeconds / 60
+                        val s = snapshot.remainingSeconds % 60
+                        timerDisplay.text = String.format("%02d:%02d", m, s)
+                        intentionLabel.text = snapshot.intention
                         startStopButton.text = "▶️ RESUME SESSION"
                         startStopButton.background = GradientDrawable().apply {
                             cornerRadius = dp(16f).toFloat()
@@ -470,6 +478,10 @@ class FocusSessionActivity : AppCompatActivity() {
                         }
                         startStopButton.setTextColor(Color.BLACK)
                         timerSubtext.text = "⏸️ Session Paused"
+                        if (selectedSoundMode != snapshot.soundMode) {
+                            selectedSoundMode = snapshot.soundMode
+                            setupSoundChips()
+                        }
                     }
                     FocusSessionManager.SessionState.COMPLETED -> {
                         startStopButton.text = "🎉 SESSION COMPLETED - START NEW"

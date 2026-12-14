@@ -162,6 +162,9 @@ class TaskReminderReceiver : BroadcastReceiver() {
 
         when (action) {
             Intent.ACTION_BOOT_COMPLETED -> {
+                try {
+                    FocusSessionManager.restoreIfNeeded(appCtx)
+                } catch (_: Throwable) {}
                 TaskReminderScheduler.rescheduleAllPendingReminders(appCtx)
             }
 

@@ -34,10 +34,52 @@ class PracticeSessionActivity : AppCompatActivity() {
 
         // Strict Option-A allowlist: ONLY JEE diagrams (Quizrr CDN) and MathJax equations (jsDelivr).
         // Every other domain, tracker, analytics endpoint, font host, or ad network is hard-blocked.
-        private val ALLOWED_REMOTE_HOSTS = setOf(
+        internal val ALLOWED_REMOTE_HOSTS = setOf(
             "cdn.quizrr.in",
             "cdn.jsdelivr.net"
         )
+
+        internal fun isAllowedLocalAssetUri(uri: Uri?): Boolean {
+            if (uri == null) return false
+            val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
+            if (scheme != "file") return false
+            if (!uri.host.isNullOrEmpty() || uri.userInfo != null) return false
+            val rawUri = uri.toString()
+            if (rawUri.contains("%2e", ignoreCase = true) ||
+                rawUri.contains("%5c", ignoreCase = true) ||
+                rawUri.contains("\\")
+            ) {
+                return false
+            }
+            val rawPath = uri.path ?: return false
+            if (rawPath.contains("..") || rawPath.contains("\\")) return false
+            val normalized = try {
+                File(rawPath).canonicalPath
+            } catch (_: Throwable) {
+                return false
+            }
+            return normalized.startsWith(LOCAL_ASSET_BASE_PREFIX)
+        }
+
+        internal fun isAllowedResourceUri(uri: Uri?): Boolean {
+            if (uri == null) return false
+            val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
+            return when (scheme) {
+                "file" -> isAllowedLocalAssetUri(uri)
+                "https" -> {
+                    if (uri.userInfo != null) return false
+                    if (uri.port != -1 && uri.port != 443) return false
+                    val host = uri.host?.lowercase(Locale.US)?.trimEnd('.') ?: return false
+                    host in ALLOWED_REMOTE_HOSTS
+                }
+                "about" -> uri.toString().equals("about:blank", ignoreCase = true)
+                "data" -> {
+                    val ssp = uri.schemeSpecificPart?.lowercase(Locale.US) ?: return false
+                    ssp.startsWith("image/") || ssp.startsWith("font/") || ssp.startsWith("application/font")
+                }
+                else -> false
+            }
+        }
     }
 
     private lateinit var configManager: SystemConfigManager
@@ -151,41 +193,6 @@ class PracticeSessionActivity : AppCompatActivity() {
                 }
             }
         )
-    }
-
-    private fun isAllowedLocalAssetUri(uri: Uri?): Boolean {
-        if (uri == null) return false
-        val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
-        if (scheme != "file") return false
-        if (!uri.host.isNullOrEmpty() || uri.userInfo != null) return false
-        val rawPath = uri.path ?: return false
-        if (rawPath.contains("..")) return false
-        val normalized = try {
-            File(rawPath).canonicalPath
-        } catch (_: Throwable) {
-            return false
-        }
-        return normalized.startsWith(LOCAL_ASSET_BASE_PREFIX)
-    }
-
-    private fun isAllowedResourceUri(uri: Uri?): Boolean {
-        if (uri == null) return false
-        val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
-        return when (scheme) {
-            "file" -> isAllowedLocalAssetUri(uri)
-            "https" -> {
-                if (uri.userInfo != null) return false
-                if (uri.port != -1 && uri.port != 443) return false
-                val host = uri.host?.lowercase(Locale.US)?.trimEnd('.') ?: return false
-                host in ALLOWED_REMOTE_HOSTS
-            }
-            "about" -> uri.toString().equals("about:blank", ignoreCase = true)
-            "data" -> {
-                val ssp = uri.schemeSpecificPart?.lowercase(Locale.US) ?: return false
-                ssp.startsWith("image/") || ssp.startsWith("font/") || ssp.startsWith("application/font")
-            }
-            else -> false
-        }
     }
 
     private fun buildBlockedResponse(): WebResourceResponse {

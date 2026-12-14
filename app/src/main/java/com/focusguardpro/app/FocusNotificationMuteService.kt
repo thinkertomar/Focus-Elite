@@ -163,7 +163,7 @@ class FocusNotificationMuteService : NotificationListenerService() {
             if (!shieldPrefs.getBoolean("shield_active", true)) return false
 
             // Active Deep Focus Studio session always activates Smart Mute
-            if (FocusSessionManager.snapshot.value.state == FocusSessionManager.SessionState.RUNNING) {
+            if (FocusSessionManager.isSessionRunning(context)) {
                 return true
             }
 

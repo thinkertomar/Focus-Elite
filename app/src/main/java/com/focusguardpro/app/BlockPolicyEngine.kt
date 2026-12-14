@@ -526,7 +526,7 @@ object BlockPolicyEngine {
         val shieldPrefs = context.getSharedPreferences("FocusGuard_ITR", Context.MODE_PRIVATE)
         if (!shieldPrefs.getBoolean("shield_active", true)) return false
         if (isWebShieldPausedForOffDay(context, nowMs)) return false
-        val isDeepFocus = FocusSessionManager.snapshot.value.state == FocusSessionManager.SessionState.RUNNING
+        val isDeepFocus = FocusSessionManager.isSessionRunning(context)
         val isScheduledFocus = FocusLayerManager.isScheduledActiveNow(context, nowMs)
         val isManualFocus = FocusLayerManager.isManualOverrideActive(context) && FocusLayerManager.isActiveNow(context)
         return isDeepFocus || isScheduledFocus || isManualFocus
@@ -1339,7 +1339,7 @@ object BlockPolicyEngine {
         }
 
         // 6. Check active Deep Focus Studio session (Pomodoro / FocusSessionManager)
-        if (FocusSessionManager.snapshot.value.state == FocusSessionManager.SessionState.RUNNING &&
+        if (FocusSessionManager.isSessionRunning(context) &&
             !FocusLayerManager.isAllowedDuringFocus(context, packageName)
         ) {
             return BlockDecision.Blocked(BlockReason.FOCUS_LAYER_MANUAL, packageName, "Active Deep Focus Session")

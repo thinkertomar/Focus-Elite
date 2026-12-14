@@ -85,15 +85,15 @@ class EliteCommandWidgetProvider : AppWidgetProvider() {
             val ringsPi = PendingIntent.getActivity(context, 101, ringsIntent, flags)
             views.setOnClickPendingIntent(R.id.layout_widget_ring, ringsPi)
 
-            // 3. Bind Zone 2 (Center Focus Shield) -> Broadcast Toggle Focus Shield
-            val shieldIntent = Intent(context, EliteCommandWidgetProvider::class.java).apply {
+            // 3. Bind Zone 2 (Center Focus Shield) -> Internal non-exported action receiver
+            val shieldIntent = Intent(context, EliteCommandWidgetActionReceiver::class.java).apply {
                 action = ACTION_TOGGLE_FOCUS
             }
             val shieldPi = PendingIntent.getBroadcast(context, 102, shieldIntent, flags)
             views.setOnClickPendingIntent(R.id.btn_widget_focus_toggle, shieldPi)
 
-            // 4. Bind Zone 3 Top (1-Tap 25m + 40Hz Deep Focus) -> Broadcast Quick Focus
-            val quickFocusIntent = Intent(context, EliteCommandWidgetProvider::class.java).apply {
+            // 4. Bind Zone 3 Top (1-Tap 25m + 40Hz Deep Focus) -> Internal non-exported action receiver
+            val quickFocusIntent = Intent(context, EliteCommandWidgetActionReceiver::class.java).apply {
                 action = ACTION_QUICK_FOCUS
             }
             val quickFocusPi = PendingIntent.getBroadcast(context, 103, quickFocusIntent, flags)
@@ -124,20 +124,16 @@ class EliteCommandWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         FocusGuardApp.ensureRoomMainThreadQueries(context)
-        super.onReceive(context, intent)
-
-        when (intent.action) {
-            ACTION_TOGGLE_FOCUS -> {
-                FocusWidgetService.toggleShieldFromWidget(context)
-            }
-
-            ACTION_QUICK_FOCUS -> {
-                FocusWidgetService.triggerQuickFocusFromWidget(context)
-            }
-
-            ACTION_REFRESH_WIDGET -> {
-                FocusWidgetService.syncTelemetryNow(context)
-            }
+        // Security boundary: only standard AppWidgetProvider lifecycle intents are processed here.
+        // Privileged widget button actions are dispatched exclusively via non-exported
+        // EliteCommandWidgetActionReceiver using immutable PendingIntents.
+        val action = intent.action ?: return
+        if (action == ACTION_TOGGLE_FOCUS ||
+            action == ACTION_QUICK_FOCUS ||
+            action == ACTION_REFRESH_WIDGET
+        ) {
+            return
         }
+        super.onReceive(context, intent)
     }
 }

@@ -943,13 +943,14 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
         })
 
         card.addView(TextView(this).apply {
-            text = "• Zero Cloud Sync or Tracking: All screen time, schedules, app categories, and notebook logs are stored 100% locally in your phone's private SQLite database. Network access inside Practice Mode is used strictly to load JEE question diagrams.\n" +
-                "• Zero Location / GPS Tracking: No location permissions are requested or used.\n" +
+            text = "• Local-First Storage & Zero Telemetry: All screen time, schedules, app categories, journal entries, tasks, sleep logs, and fitness stats stay 100% on-device in private SQLite storage. Google Cloud Auto Backup is disabled by default so your private data is never uploaded automatically.\n" +
+                "• Scoped Practice Mode Network Boundary: INTERNET & ACCESS_NETWORK_STATE are used ONLY inside Practice Mode's WebView, hard-locked over HTTPS to cdn.quizrr.in (JEE diagrams) and cdn.jsdelivr.net (MathJax equations). All other domains, trackers, ads, and cleartext HTTP are blocked.\n" +
+                "• Optional Opt-In Outdoor Walk GPS: Location permissions are NEVER used unless you explicitly grant them in Physical Activity to calibrate outdoor walk distance on-device. Zero location data ever leaves your phone.\n" +
                 "• Why Local Permissions Are Used (100% On-Device):\n" +
                 "  1. Usage Access: Calculates your daily screen time, browser study vs. non-study quota, and 30m app limits locally.\n" +
                 "  2. Accessibility Service: Detects when a blocked distraction app or non-study browser URL opens so it can show the local Focus Shield.\n" +
                 "  3. Device Admin: Prevents impulse uninstallation during active focus hours.\n" +
-                "  4. Physical Activity Sensor: Counts hardware steps & squats locally for your fitness stats and Proof-of-Effort gate."
+                "  4. Physical Activity Sensor & Health Connect: Counts hardware steps & squats locally for your fitness stats and Proof-of-Effort gate."
             textSize = 12f
             setTextColor(Color.parseColor("#D1FAE5"))
             setLineSpacing(0f, 1.22f)

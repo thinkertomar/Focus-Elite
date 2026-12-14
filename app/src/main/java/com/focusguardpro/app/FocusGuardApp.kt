@@ -46,6 +46,7 @@ open class FocusGuardApp : Application() {
             AppMetadataCache.warmUpAsync(this)
             BlockPolicyEngine.warmCacheAsync(this)
             UsageStatsHelper.warmUpAsync(this)
+            FocusSessionManager.restoreIfNeeded(this)
             TaskReminderScheduler.install()
             TaskReminderScheduler.rescheduleAllPendingReminders(this)
         } catch (_: Throwable) {}
@@ -101,6 +102,30 @@ open class FocusGuardApp : Application() {
         @Volatile
         private var configuredDbRef: AppDatabase? = null
 
+        internal val EXPECTED_MIGRATION_FIELD_NAMES = listOf(
+            "MIGRATION_1_2",
+            "MIGRATION_2_3",
+            "MIGRATION_3_4",
+            "MIGRATION_4_5",
+            "MIGRATION_5_6",
+            "MIGRATION_6_7"
+        )
+
+        internal fun loadExpectedRoomMigrations(): List<Migration> {
+            val dbClass = AppDatabase::class.java
+            val migrations = mutableListOf<Migration>()
+            for (name in EXPECTED_MIGRATION_FIELD_NAMES) {
+                try {
+                    val f = dbClass.getDeclaredField(name)
+                    f.isAccessible = true
+                    (f.get(null) as? Migration)?.let { migrations.add(it) }
+                } catch (e: Throwable) {
+                    android.util.Log.e("FocusEliteApp", "Missing expected Room migration field: $name", e)
+                }
+            }
+            return migrations
+        }
+
         @Synchronized
         fun ensureRoomMainThreadQueries(context: Context) {
             try {
@@ -109,34 +134,28 @@ open class FocusGuardApp : Application() {
                 instanceField.isAccessible = true
                 val existing = instanceField.get(null) as? AppDatabase
 
-                // Only reuse existing if it is the exact instance we built with allowMainThreadQueries()
+                // Only reuse existing if it is the exact instance we built safely without destructive fallback
                 if (existing != null && existing === configuredDbRef && existing.isOpen) {
                     return
                 }
 
-                // If another code path created an instance without allowMainThreadQueries(), close it safely
+                // If another code path created an instance before us, close it safely before swapping
                 if (existing != null && existing !== configuredDbRef) {
                     try {
                         existing.close()
                     } catch (_: Throwable) {}
                 }
 
-                val migrations = mutableListOf<Migration>()
-                for (name in listOf(
-                    "MIGRATION_1_2",
-                    "MIGRATION_2_3",
-                    "MIGRATION_3_4",
-                    "MIGRATION_4_5",
-                    "MIGRATION_5_6",
-                    "MIGRATION_6_7"
-                )) {
-                    try {
-                        val f = dbClass.getDeclaredField(name)
-                        f.isAccessible = true
-                        (f.get(null) as? Migration)?.let { migrations.add(it) }
-                    } catch (_: Throwable) {}
+                val migrations = loadExpectedRoomMigrations()
+                if (migrations.size != EXPECTED_MIGRATION_FIELD_NAMES.size) {
+                    android.util.Log.e(
+                        "FocusEliteApp",
+                        "Room migration count mismatch: loaded ${migrations.size}/${EXPECTED_MIGRATION_FIELD_NAMES.size}"
+                    )
                 }
 
+                // Data-integrity guarantee: NEVER enable fallbackToDestructiveMigration().
+                // All schema upgrades 1->7 must run via explicit non-destructive migrations.
                 val builder = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
@@ -146,14 +165,13 @@ open class FocusGuardApp : Application() {
                     builder.addMigrations(*migrations.toTypedArray())
                 }
                 val db = builder
-                    .fallbackToDestructiveMigration()
                     .allowMainThreadQueries()
                     .build()
 
                 configuredDbRef = db
                 instanceField.set(null, db)
             } catch (e: Throwable) {
-                android.util.Log.e("FocusEliteApp", "Failed to init Room with allowMainThreadQueries", e)
+                android.util.Log.e("FocusEliteApp", "Failed to init Room safely", e)
             }
         }
     }

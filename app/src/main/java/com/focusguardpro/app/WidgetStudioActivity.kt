@@ -803,7 +803,7 @@ class WidgetStudioActivity : AppCompatActivity() {
                         startActivity(Intent(this@WidgetStudioActivity, ActivityStatsActivity::class.java))
                     }
                     xRatio < 0.68f -> {
-                        val subIntent = Intent(this@WidgetStudioActivity, EliteCommandWidgetProvider::class.java).apply {
+                        val subIntent = Intent(this@WidgetStudioActivity, EliteCommandWidgetActionReceiver::class.java).apply {
                             action = EliteCommandWidgetProvider.ACTION_TOGGLE_FOCUS
                         }
                         sendBroadcast(subIntent)
@@ -811,7 +811,7 @@ class WidgetStudioActivity : AppCompatActivity() {
                     }
                     else -> {
                         if (yRatio < 0.68f) {
-                            val focusIntent = Intent(this@WidgetStudioActivity, EliteCommandWidgetProvider::class.java).apply {
+                            val focusIntent = Intent(this@WidgetStudioActivity, EliteCommandWidgetActionReceiver::class.java).apply {
                                 action = EliteCommandWidgetProvider.ACTION_QUICK_FOCUS
                             }
                             sendBroadcast(focusIntent)
