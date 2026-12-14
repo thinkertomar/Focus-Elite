@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 2x2 rounded category grid -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M4,4h6v6H4zM14,4h6v6h-6zM4,14h6v6H4z"
+        android:strokeWidth="1.9"
+        android:strokeColor="#38BDF8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M14,14h6v6h-6z"
+        android:strokeWidth="1.9"
+        android:strokeColor="#00E5FF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

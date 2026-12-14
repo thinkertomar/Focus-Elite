@@ -1,17 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/mainScrollRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/background_dark"
+    android:clipToPadding="false"
     android:fillViewport="true"
     tools:viewBindingIgnore="true">
 
     <LinearLayout
+        android:id="@+id/mainDashboardColumn"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingHorizontal="16dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="32dp">
 
         <!-- Child 0: Header Row (MainActivity injects/updates gear button here) -->
         <LinearLayout
@@ -147,6 +152,10 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
             android:background="@drawable/bg_card"
+            android:clickable="true"
+            android:contentDescription="Daily Time Notebook"
+            android:focusable="true"
+            android:minHeight="64dp"
             android:orientation="vertical"
             android:padding="14dp">
 
@@ -170,9 +179,10 @@
 
         <!-- Permissions & Setup Section -->
         <LinearLayout
+            android:id="@+id/permissionsCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
+            android:layout_marginBottom="16dp"
             android:background="@drawable/bg_card"
             android:orientation="vertical"
             android:padding="14dp">
@@ -215,162 +225,431 @@
                 android:text="Enable Device Admin Lock" />
         </LinearLayout>
 
-        <!-- Feature Navigation Links -->
+        <!-- Section 1: Daily Tools & Tracking (2-Column Icon Cards) -->
+        <TextView
+            android:id="@+id/sectionDailyToolsHeader"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="10dp"
+            android:letterSpacing="0.08"
+            android:text="DAILY TOOLS &amp; TRACKING"
+            android:textColor="@color/accent_purple"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
         <LinearLayout
+            android:id="@+id/navRowDailyTop"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
-            android:orientation="vertical">
+            android:baselineAligned="false"
+            android:orientation="horizontal">
 
             <LinearLayout
-                android:id="@+id/calendarLink"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:id="@+id/practiceSessionLink"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_tile"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
+                android:clickable="true"
+                android:contentDescription="JEE Practice Session"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="120dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="14dp">
+
+                <FrameLayout
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_dashboard_icon_circle"
+                    android:duplicateParentState="true">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_nav_jee_practice" />
+                </FrameLayout>
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Discipline Calendar, Journal &amp; Tasks"
+                    android:layout_marginTop="10dp"
+                    android:breakStrategy="balanced"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:hyphenationFrequency="none"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="3"
+                    android:text="JEE Practice Session"
                     android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/insightsDashboardLink"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_tile"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Discipline Insights"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/activityLink"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_tile"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
+                android:clickable="true"
+                android:contentDescription="Physical Activity and Calisthenics"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="120dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="14dp">
+
+                <FrameLayout
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_dashboard_icon_circle"
+                    android:duplicateParentState="true">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_nav_activity" />
+                </FrameLayout>
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:breakStrategy="balanced"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:hyphenationFrequency="none"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="3"
                     android:text="Physical Activity &amp; Calisthenics"
                     android:textColor="@color/text_primary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/navRowDailyBottom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="18dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/calendarLink"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_tile"
+                android:clickable="true"
+                android:contentDescription="Discipline Calendar, Journal and Tasks"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="120dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="14dp">
+
+                <FrameLayout
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_dashboard_icon_circle"
+                    android:duplicateParentState="true">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_nav_calendar_check" />
+                </FrameLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:breakStrategy="balanced"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:hyphenationFrequency="none"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="3"
+                    android:text="Discipline Calendar, Journal &amp; Tasks"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
-                android:id="@+id/practiceSessionLink"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:id="@+id/insightsDashboardLink"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_tile"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
+                android:clickable="true"
+                android:contentDescription="Discipline Insights"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="120dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="14dp">
+
+                <FrameLayout
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_dashboard_icon_circle"
+                    android:duplicateParentState="true">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_nav_insights" />
+                </FrameLayout>
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="JEE Practice Session"
+                    android:layout_marginTop="10dp"
+                    android:breakStrategy="balanced"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:hyphenationFrequency="none"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="3"
+                    android:text="Discipline Insights"
                     android:textColor="@color/text_primary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
+        </LinearLayout>
+
+        <!-- Section 2: Rules & Configuration (2-Column Icon Cards) -->
+        <TextView
+            android:id="@+id/sectionRulesConfigHeader"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:letterSpacing="0.08"
+            android:text="RULES &amp; CONFIGURATION"
+            android:textColor="@color/accent_purple"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/navRowRulesTop"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/websiteBlockLink"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_tile"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
+                android:clickable="true"
+                android:contentDescription="Web Shield and Study Exemptions"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="120dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="14dp">
+
+                <FrameLayout
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_dashboard_icon_circle"
+                    android:duplicateParentState="true">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_nav_web_shield" />
+                </FrameLayout>
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:breakStrategy="balanced"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:hyphenationFrequency="none"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="3"
                     android:text="Web Shield &amp; Study Exemptions"
                     android:textColor="@color/text_primary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/auditSettingsLink"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_tile"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
+                android:clickable="true"
+                android:contentDescription="App Categories and Criteria"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="120dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="14dp">
+
+                <FrameLayout
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_dashboard_icon_circle"
+                    android:duplicateParentState="true">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_nav_app_categories" />
+                </FrameLayout>
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:breakStrategy="balanced"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:hyphenationFrequency="none"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="3"
                     android:text="App Categories &amp; Criteria"
                     android:textColor="@color/text_primary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/navRowRulesBottom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="18dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/auditSummaryLink"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_tile"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
+                android:clickable="true"
+                android:contentDescription="Audit Summary"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="120dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="14dp">
+
+                <FrameLayout
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_dashboard_icon_circle"
+                    android:duplicateParentState="true">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_nav_audit_summary" />
+                </FrameLayout>
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:breakStrategy="balanced"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:hyphenationFrequency="none"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="3"
                     android:text="Audit Summary"
                     android:textColor="@color/text_primary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/pinWidgetLink"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_tile"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
+                android:clickable="true"
+                android:contentDescription="Command Deck Widget Studio"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="120dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="14dp">
+
+                <FrameLayout
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_dashboard_icon_circle"
+                    android:duplicateParentState="true">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_nav_widget_studio" />
+                </FrameLayout>
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:breakStrategy="balanced"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:hyphenationFrequency="none"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="3"
                     android:text="Command Deck Widget Studio"
                     android:textColor="@color/text_primary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>

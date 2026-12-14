@@ -6,9 +6,12 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +31,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -72,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         FocusGuardApp.ensureRoomMainThreadQueries(this)
         setContentView(R.layout.activity_main)
+        applySystemBarInsets()
 
         appListView = findViewById(R.id.appListView)
         appListView.layoutManager = LinearLayoutManager(this)
@@ -135,6 +141,45 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Float): Int =
         (value * resources.displayMetrics.density).roundToInt()
+
+    private fun applySystemBarInsets() {
+        val dashboardColumn = findViewById<View>(R.id.mainDashboardColumn) ?: return
+        val baseLeft = dashboardColumn.paddingLeft
+        val baseTop = dashboardColumn.paddingTop
+        val baseRight = dashboardColumn.paddingRight
+        val baseBottom = dashboardColumn.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(dashboardColumn) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(
+                baseLeft + bars.left,
+                baseTop + bars.top,
+                baseRight + bars.right,
+                baseBottom + bars.bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(dashboardColumn)
+    }
+
+    private fun createInteractiveCardBackground(cornerDp: Float = 16f, isHero: Boolean = false): Drawable {
+        val palette = UiThemePrefs.getSelectedPalette(this)
+        val content = UiThemePrefs.createCardBackground(this, cornerDp = cornerDp, isHero = isHero)
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerDp * resources.displayMetrics.density
+            setColor(Color.WHITE)
+        }
+        val rippleAlpha = if (UiThemePrefs.isWhiteBackgroundActive(this)) 36 else 48
+        val rippleColor = ColorStateList.valueOf(
+            Color.argb(
+                rippleAlpha,
+                Color.red(palette.accentColor),
+                Color.green(palette.accentColor),
+                Color.blue(palette.accentColor)
+            )
+        )
+        return RippleDrawable(rippleColor, content, mask)
+    }
 
     /**
      * Dynamically injects:
@@ -534,7 +579,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        screenTimeCard?.background = UiThemePrefs.createCardBackground(this, cornerDp = 18f, isHero = true)
+        screenTimeCard?.background = createInteractiveCardBackground(cornerDp = 18f, isHero = true)
 
         // Update KPI cell backgrounds inside Hero Card for Pure White / Pure Black / Theme
         val kpiParent = heroKpiUnlocks?.parent?.parent as? LinearLayout
@@ -550,21 +595,28 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val cardIds = listOf(
-            R.id.dailyTimeAuditCard,
+        val navCardIds = listOf(
             R.id.practiceSessionLink,
             R.id.activityLink,
-            R.id.auditSummaryLink,
-            R.id.insightsDashboardLink,
-            R.id.pinWidgetLink,
-            R.id.auditSettingsLink,
-            R.id.websiteBlockLink,
             R.id.calendarLink,
-            R.id.suggestionCard
+            R.id.insightsDashboardLink,
+            R.id.websiteBlockLink,
+            R.id.auditSettingsLink,
+            R.id.auditSummaryLink,
+            R.id.pinWidgetLink
         )
-        for (id in cardIds) {
-            findViewById<View>(id)?.background = UiThemePrefs.createCardBackground(this, cornerDp = 16f, isHero = false)
+        for (id in navCardIds) {
+            val card = findViewById<ViewGroup>(id) ?: continue
+            card.background = createInteractiveCardBackground(cornerDp = 16f, isHero = false)
+            card.getChildAt(0)?.background = UiThemePrefs.createAccentCircleBackground(this)
         }
+
+        findViewById<View>(R.id.dailyTimeAuditCard)?.background =
+            createInteractiveCardBackground(cornerDp = 16f, isHero = false)
+        findViewById<View>(R.id.permissionsCard)?.background =
+            UiThemePrefs.createCardBackground(this, cornerDp = 16f, isHero = false)
+        findViewById<View>(R.id.suggestionCard)?.background =
+            UiThemePrefs.createCardBackground(this, cornerDp = 16f, isHero = false)
 
         headerGearButton?.background = GradientDrawable().apply {
             cornerRadius = dp(20f).toFloat()
@@ -581,11 +633,11 @@ class MainActivity : AppCompatActivity() {
         val isScheduled = FocusLayerManager.isScheduledActiveNow(this)
         val windowSummary = FocusLayerManager.formatWindowSummary(this)
         val currentTimeStr = FocusLayerManager.getCurrentDeviceTimeFormatted()
-        focusLayerStatusBannerView?.background = UiThemePrefs.createCardBackground(this, cornerDp = 16f, isHero = false)
+        focusLayerStatusBannerView?.background = createInteractiveCardBackground(cornerDp = 16f, isHero = false)
         (focusLayerStatusBannerView?.getChildAt(0) as? View)?.background = UiThemePrefs.createAccentCircleBackground(this)
         (focusLayerStatusBannerView?.getChildAt(2) as? TextView)?.setTextColor(sectionAccentColor)
 
-        focusStudioCardView?.background = UiThemePrefs.createCardBackground(this, cornerDp = 16f, isHero = false)
+        focusStudioCardView?.background = createInteractiveCardBackground(cornerDp = 16f, isHero = false)
         (focusStudioCardView?.getChildAt(0) as? View)?.background = UiThemePrefs.createAccentCircleBackground(this)
         (focusStudioCardView?.getChildAt(2) as? TextView)?.setTextColor(sectionAccentColor)
 
