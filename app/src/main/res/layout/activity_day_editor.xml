@@ -1,12 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout android:orientation="vertical" android:background="@color/background_dark" android:padding="20.0dip" android:fitsSystemWindows="true" android:layout_width="fill_parent" android:layout_height="fill_parent"
-  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
-    <TextView android:textSize="16.0sp" android:textColor="@color/accent_purple" android:id="@id/dayEditorBackButton" android:padding="4.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginBottom="14.0dip" android:text="@string/back" />
-    <TextView android:textSize="19.0sp" android:textStyle="bold" android:textColor="@color/text_primary" android:id="@id/tvDialogDate" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginBottom="14.0dip" />
-    <com.google.android.material.tabs.TabLayout android:id="@id/dayPagerTabs" android:background="@drawable/bg_card" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginBottom="10.0dip" app:tabIndicatorColor="@color/accent_purple" app:tabIndicatorFullWidth="true" app:tabRippleColor="@null" app:tabSelectedTextColor="@color/text_primary" app:tabTextColor="@color/text_secondary" />
-    <androidx.viewpager2.widget.ViewPager2 android:id="@id/dayPager" android:layout_width="fill_parent" android:layout_height="0.0dip" android:layout_marginBottom="14.0dip" android:layout_weight="1.0" />
-    <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content">
-        <Button android:textColor="@color/distract_red" android:id="@id/btnDeleteEntry" android:background="@drawable/bg_card" android:layout_width="0.0dip" android:layout_height="48.0dip" android:text="@string/calendar_dialog_delete" android:layout_weight="1.0" android:textAllCaps="false" android:layout_marginEnd="6.0dip" android:elevation="0.0dip" />
-        <Button android:textColor="@color/text_primary" android:id="@id/btnSaveEntry" android:background="@drawable/bg_button_primary" android:layout_width="0.0dip" android:layout_height="48.0dip" android:text="@string/calendar_dialog_save" android:layout_weight="1.0" android:textAllCaps="false" android:layout_marginStart="6.0dip" android:elevation="0.0dip" />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background_dark"
+    android:orientation="vertical"
+    android:padding="16dp"
+    tools:viewBindingIgnore="true">
+
+    <TextView
+        android:id="@+id/dayEditorBackButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:padding="8dp"
+        android:text="← Back"
+        android:textColor="@color/improve_blue"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tvDialogDate"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:textColor="@color/text_primary"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/dayPagerTabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <androidx.viewpager2.widget.ViewPager2
+        android:id="@+id/dayPager"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnDeleteEntry"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:text="Delete" />
+
+        <Button
+            android:id="@+id/btnSaveEntry"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Save" />
     </LinearLayout>
 </LinearLayout>

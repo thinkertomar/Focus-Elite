@@ -73,9 +73,63 @@ object ActivityTelemetryEngine {
         return granted
     }
 
+    private const val HC_METRICS_PREFS = "focus_hc_daily_metrics_v1"
+    private val hcTodayMetricsLastQueryMs = AtomicLong(0L)
+
     /**
-     * Triggers a single non-blocking background Health Connect step sync (throttled to 60s) so
-     * Calendar and Insights never stall UI/IO threads with 30x sequential runBlocking Binder IPCs.
+     * Refreshes and caches today's Health Connect distance (meters) and calories (kcal) alongside steps.
+     */
+    suspend fun syncTodayHealthConnectMetrics(context: Context, force: Boolean = false) {
+        if (!isHealthConnectSupportedFast(context)) return
+        val now = System.currentTimeMillis()
+        val prev = hcTodayMetricsLastQueryMs.get()
+        if (!force && (now - prev) < 30_000L) return
+        hcTodayMetricsLastQueryMs.set(now)
+
+        val appCtx = context.applicationContext
+        val todayDate = LocalDate.now()
+        val key = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        val prefs = appCtx.getSharedPreferences(HC_METRICS_PREFS, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        var updated = false
+
+        try {
+            if (HealthConnectManager.hasStepsPermission(appCtx)) {
+                val hcSteps = (HealthConnectManager.getStepsForDay(appCtx, todayDate) ?: 0L).toInt()
+                if (hcSteps > StepPrefs.getDailySteps(appCtx)) {
+                    StepPrefs.setDailySteps(appCtx, hcSteps)
+                }
+            }
+        } catch (_: Throwable) {}
+
+        try {
+            if (HealthConnectManager.hasDistancePermission(appCtx)) {
+                val hcMeters = HealthConnectManager.getDistanceForDay(appCtx, todayDate) ?: 0.0
+                if (hcMeters > 0.0) {
+                    editor.putFloat("dist_km_$key", (hcMeters / 1000.0).toFloat())
+                    updated = true
+                }
+            }
+        } catch (_: Throwable) {}
+
+        try {
+            if (HealthConnectManager.hasCaloriesPermission(appCtx)) {
+                val hcKcal = (HealthConnectManager.getCaloriesForDay(appCtx, todayDate) ?: 0.0).roundToInt()
+                if (hcKcal > 0) {
+                    editor.putInt("kcal_$key", hcKcal)
+                    updated = true
+                }
+            }
+        } catch (_: Throwable) {}
+
+        if (updated) {
+            editor.apply()
+        }
+    }
+
+    /**
+     * Triggers a single non-blocking background Health Connect step, distance, and calories sync
+     * (throttled to 60s) so Calendar and Insights never stall UI/IO threads.
      */
     fun triggerBackgroundHealthConnectSync(
         context: Context,
@@ -100,6 +154,7 @@ object ActivityTelemetryEngine {
                 if (!hasPerm) return@launch
 
                 HealthConnectManager.syncPastDaysSteps(appCtx, days.coerceIn(7, 35))
+                syncTodayHealthConnectMetrics(appCtx, force = true)
                 lastHcPeriodSyncMs = System.currentTimeMillis()
                 historicalStepsCache.clear()
                 onUpdated?.invoke()
@@ -314,10 +369,14 @@ object ActivityTelemetryEngine {
     )
 
     /**
-     * Records hardware step increments into the current hour bucket AND automatically updates
+     * Records hardware step increments into the current hour bucket AND optionally updates
      * or creates an autonomous WALK_SESSION AuditRecord when continuous movement is detected.
      */
-    fun recordHardwareStepDelta(context: Context, addedSteps: Int) {
+    fun recordHardwareStepDelta(
+        context: Context,
+        addedSteps: Int,
+        recordWalkSession: Boolean = true
+    ) {
         if (addedSteps <= 0) return
         val now = System.currentTimeMillis()
         val cal = Calendar.getInstance().apply { timeInMillis = now }
@@ -347,6 +406,8 @@ object ActivityTelemetryEngine {
             .putLong("burst_start_ts", newBurstStart)
             .putInt("burst_steps", newBurstSteps)
             .apply()
+
+        if (!recordWalkSession) return
 
         // Automatically activate GpsWalkTracker during active movement if location permission is granted
         try {
@@ -418,6 +479,11 @@ object ActivityTelemetryEngine {
             emptyList()
         }
 
+        val nowCal = Calendar.getInstance()
+        val currentHour = nowCal.get(Calendar.HOUR_OF_DAY).coerceIn(0, 23)
+        val elapsedSecInCurrentHour = nowCal.get(Calendar.MINUTE) * 60 + nowCal.get(Calendar.SECOND)
+        val elapsedMinInCurrentHour = ((elapsedSecInCurrentHour + 59) / 60).coerceIn(1, 60)
+
         val prefs = context.getSharedPreferences(HOURLY_STEPS_PREFS, Context.MODE_PRIVATE)
         val hourlySteps = IntArray(24)
         for (h in 0 until 24) {
@@ -427,35 +493,105 @@ object ActivityTelemetryEngine {
             )
         }
 
-        // Also fold any recorded WalkSessions into their respective hour buckets
+        // Proportionally split multi-hour WalkSessions across every overlapped hour
+        // instead of dumping 100% into the start hour.
+        val sessionStepsByHour = IntArray(24)
+        val sessionKmByHour = DoubleArray(24)
+        val sessionDurMsByHour = LongArray(24)
+
         sessions.forEach { s ->
-            val h = (((s.startTime - dayStartMs) / 3_600_000L).toInt()).coerceIn(0, 23)
-            if (s.steps > hourlySteps[h]) {
-                hourlySteps[h] = s.steps
+            val rawStart = s.startTime.coerceIn(dayStartMs, dayEndMs - 1L)
+            val rawDur = s.durationMillis.coerceAtLeast(15_000L)
+            val rawEnd = (rawStart + rawDur).coerceAtMost(dayEndMs)
+            val effectiveDurMs = (rawEnd - rawStart).coerceAtLeast(1L)
+
+            val strideKm = DistanceHelper.stepsToKm(s.steps)
+            val measuredKm = s.measuredDistanceKm
+            val durHrs = rawDur / 3_600_000.0
+            val safeSessionKm = if (durHrs > 0.0 && (measuredKm / durHrs) > 24.0 && strideKm > 0.02) {
+                strideKm
+            } else {
+                max(measuredKm, strideKm)
+            }
+
+            val hStart = ((rawStart - dayStartMs) / 3_600_000L).toInt().coerceIn(0, 23)
+            val hEnd = (((rawEnd - 1L) - dayStartMs) / 3_600_000L).toInt().coerceIn(hStart, 23)
+
+            for (h in hStart..hEnd) {
+                val hStartMs = dayStartMs + h * 3_600_000L
+                val hEndMs = hStartMs + 3_600_000L
+                val overlapMs = (minOf(rawEnd, hEndMs) - maxOf(rawStart, hStartMs)).coerceAtLeast(0L)
+                if (overlapMs <= 0L) continue
+                val fraction = overlapMs.toDouble() / effectiveDurMs.toDouble()
+                sessionStepsByHour[h] += (s.steps * fraction).roundToInt()
+                sessionKmByHour[h] += safeSessionKm * fraction
+                sessionDurMsByHour[h] += overlapMs
             }
         }
 
-        // Ensure sum of hourly steps matches daily total steps
-        val recordedHourSum = hourlySteps.sum()
-        if (rawTotalSteps > recordedHourSum) {
-            val diff = rawTotalSteps - recordedHourSum
-            val currentHour = if (isToday) Calendar.getInstance().get(Calendar.HOUR_OF_DAY) else 12
-            hourlySteps[currentHour.coerceIn(0, 23)] += diff
+        // Merge genuinely recorded hardware hourly buckets with proportionally split WalkSessions.
+        // NEVER dump unbucketed Health Connect / historical step differences into hourlySteps[currentHour]
+        // so we never fabricate fake current-hour spikes or impossible peak hours.
+        for (h in 0 until 24) {
+            if (isToday && h > currentHour) {
+                hourlySteps[h] = 0
+                sessionStepsByHour[h] = 0
+                sessionKmByHour[h] = 0.0
+                sessionDurMsByHour[h] = 0L
+                continue
+            }
+            if (sessionStepsByHour[h] > hourlySteps[h]) {
+                hourlySteps[h] = sessionStepsByHour[h]
+            }
+            if (isToday && h == currentHour) {
+                val maxPlausibleSteps = elapsedMinInCurrentHour * 140
+                if (hourlySteps[h] > maxPlausibleSteps) {
+                    hourlySteps[h] = maxPlausibleSteps
+                }
+            }
         }
 
-        val totalSteps = max(rawTotalSteps, hourlySteps.sum())
+        val recordedHourlySteps = hourlySteps.sum()
+        val totalSteps = max(rawTotalSteps, recordedHourlySteps)
+        val unbucketedSteps = (totalSteps - recordedHourlySteps).coerceAtLeast(0)
 
-        // Build 12 two-hour curve points for the smooth 24h spline AND exact 1-hour active windows
+        // Build exact 1-hour windows from genuinely recorded buckets/sessions with zero double-counting
         val hourlyWindows = (0 until 24).map { h ->
             val st = hourlySteps[h]
-            val matchingSessions = sessions.filter {
-                (((it.startTime - dayStartMs) / 3_600_000L).toInt()).coerceIn(0, 23) == h
+            val maxMoveForHour = when {
+                isToday && h > currentHour -> 0
+                isToday && h == currentHour -> elapsedMinInCurrentHour
+                else -> 60
             }
-            val sessionKm = DistanceHelper.totalKm(matchingSessions)
-            val km = max(DistanceHelper.stepsToKm(st), sessionKm)
-            val sessionDurMin = (matchingSessions.sumOf { it.durationMillis } / 60_000L).toInt()
-            val moveMin = if (st > 0) max((km * 11.0).roundToInt().coerceAtLeast(1), sessionDurMin) else 0
-            val kcal = if (st > 0) max((km * 58.0).roundToInt(), (st * 0.045).roundToInt()).coerceAtLeast(1) else 0
+            val sSteps = sessionStepsByHour[h]
+            val sKm = sessionKmByHour[h]
+            val nonSessionSteps = (st - sSteps).coerceAtLeast(0)
+
+            // Combine GPS/session distance with ONLY the non-session steps in this hour (never double-count)
+            val km = when {
+                sKm > 0.0 && sSteps > 0 -> sKm + DistanceHelper.stepsToKm(nonSessionSteps)
+                sKm > 0.0 -> max(sKm, DistanceHelper.stepsToKm(st))
+                else -> DistanceHelper.stepsToKm(st)
+            }
+
+            // Combine session duration with ONLY non-session step minutes, strictly capped to hour bounds
+            val sessionDurMin = ((sessionDurMsByHour[h] + 30_000L) / 60_000L).toInt().coerceIn(0, maxMoveForHour)
+            val nonSessionMoveMin = if (nonSessionSteps >= 25) {
+                (nonSessionSteps / 100.0).roundToInt().coerceAtLeast(1)
+            } else {
+                0
+            }
+            val moveMin = when {
+                st <= 0 && sKm < 0.01 -> 0
+                sessionDurMin > 0 -> (sessionDurMin + nonSessionMoveMin).coerceIn(1, maxMoveForHour.coerceAtLeast(1))
+                else -> (km * 11.0).roundToInt().coerceIn(1, maxMoveForHour.coerceAtLeast(1))
+            }.coerceAtMost(maxMoveForHour)
+
+            val kcal = if (st > 0 || km >= 0.01) {
+                max((km * 58.0).roundToInt(), (st * 0.045).roundToInt()).coerceAtLeast(1)
+            } else {
+                0
+            }
             val paceSec = if (km >= 0.05 && moveMin > 0) ((moveMin * 60f) / km.toFloat()).coerceIn(180f, 1200f) else 0f
 
             SyncedTimeWindow(
@@ -471,36 +607,74 @@ object ActivityTelemetryEngine {
             )
         }
 
+        // Peak Hour is computed ONLY from genuinely recorded hourly buckets/sessions
         val activeWindows = hourlyWindows.filter { it.steps > 0 || it.distanceKm >= 0.01 }
             .sortedByDescending { it.distanceKm }
 
-        var totalKm = max(
-            hourlyWindows.sumOf { it.distanceKm },
-            DistanceHelper.stepsToKm(totalSteps)
-        )
-        var totalKcal = hourlyWindows.sumOf { it.caloriesKcal }
+        // Deduplicated local distance: bucketed hourly distance + strictly disjoint unbucketed steps
+        val localBucketedKm = hourlyWindows.sumOf { it.distanceKm }
+        val localUnbucketedKm = DistanceHelper.stepsToKm(unbucketedSteps)
+        var totalKm = localBucketedKm + localUnbucketedKm
 
-        // Reconcile with Google Fit / Health Connect distance & calories if available
-        if (HealthConnectManager.isSupported(context)) {
+        // Reconcile with Health Connect: when Health Connect returns valid non-zero daily distance
+        // or calories, treat Health Connect's deduplicated daily values as authoritative.
+        val hcPrefs = context.getSharedPreferences(HC_METRICS_PREFS, Context.MODE_PRIVATE)
+        var hcKm = hcPrefs.getFloat("dist_km_$basicIsoKey", 0f).toDouble()
+        var hcKcal = hcPrefs.getInt("kcal_$basicIsoKey", 0)
+
+        if (isHealthConnectSupportedFast(context)) {
             try {
                 runBlocking {
                     val localDate: LocalDate = Instant.ofEpochMilli(dayStartMs)
                         .atZone(ZoneId.systemDefault())
                         .toLocalDate()
-                    val hcMeters = HealthConnectManager.getDistanceForDay(context, localDate) ?: 0.0
-                    val hcKm = hcMeters / 1000.0
-                    if (hcKm > totalKm) totalKm = hcKm
-
-                    val hcKcal = (HealthConnectManager.getCaloriesForDay(context, localDate) ?: 0.0).roundToInt()
-                    if (hcKcal > totalKcal) totalKcal = hcKcal
+                    if (HealthConnectManager.hasDistancePermission(context)) {
+                        val hcMeters = HealthConnectManager.getDistanceForDay(context, localDate) ?: 0.0
+                        if (hcMeters > 0.0) {
+                            hcKm = hcMeters / 1000.0
+                            hcPrefs.edit().putFloat("dist_km_$basicIsoKey", hcKm.toFloat()).apply()
+                        }
+                    }
+                    if (HealthConnectManager.hasCaloriesPermission(context)) {
+                        val queriedKcal = (HealthConnectManager.getCaloriesForDay(context, localDate) ?: 0.0).roundToInt()
+                        if (queriedKcal > 0) {
+                            hcKcal = queriedKcal
+                            hcPrefs.edit().putInt("kcal_$basicIsoKey", hcKcal).apply()
+                        }
+                    }
                 }
             } catch (_: Exception) {}
         }
 
-        val totalMoveMin = max(
-            hourlyWindows.sumOf { it.moveMinutes },
-            if (totalSteps > 0) (totalKm * 11.0).roundToInt().coerceAtLeast(1) else 0
-        )
+        if (hcKm > 0.0) {
+            totalKm = hcKm
+        }
+
+        val localKcal = if (totalSteps > 0 || totalKm >= 0.01) {
+            max((totalKm * 58.0).roundToInt(), (totalSteps * 0.045).roundToInt()).coerceAtLeast(1)
+        } else {
+            0
+        }
+        val totalKcal = if (hcKcal > 0) hcKcal else localKcal
+
+        // Deduplicated Move Minutes: sum of capped hourly buckets + strictly disjoint unbucketed step minutes
+        val bucketedMoveMin = hourlyWindows.sumOf { it.moveMinutes }
+        val unbucketedMoveMin = if (unbucketedSteps >= 25) {
+            (unbucketedSteps / 100.0).roundToInt().coerceAtLeast(1)
+        } else {
+            0
+        }
+        val maxMinutesElapsedDay = if (isToday) {
+            (currentHour * 60 + elapsedMinInCurrentHour).coerceIn(1, 1440)
+        } else {
+            1440
+        }
+        val rawTotalMoveMin = when {
+            totalSteps <= 0 && totalKm < 0.01 -> 0
+            (bucketedMoveMin + unbucketedMoveMin) > 0 -> bucketedMoveMin + unbucketedMoveMin
+            else -> (totalKm * 11.0).roundToInt().coerceAtLeast(1)
+        }
+        val totalMoveMin = rawTotalMoveMin.coerceIn(0, maxMinutesElapsedDay)
 
         val movingSeconds = (totalMoveMin * 60).coerceAtLeast(if (totalSteps > 0) 60 else 0)
         val avgPaceSec = if (totalKm >= 0.05 && movingSeconds > 0) {
@@ -785,8 +959,10 @@ object ActivityTelemetryEngine {
                     else -> "Walking"
                 }
 
-                val startCal = Calendar.getInstance().apply { timeInMillis = s.startTime }
-                val friendlyTitle = timeOfDaySessionTitle(startCal.get(Calendar.HOUR_OF_DAY), activityName)
+                // Base session label ("Afternoon walk" vs "Evening walk") on the session's midpoint time
+                val midpointMs = s.startTime + ((s.endTime - s.startTime).coerceAtLeast(0L) / 2L)
+                val midCal = Calendar.getInstance().apply { timeInMillis = midpointMs }
+                val friendlyTitle = timeOfDaySessionTitle(midCal.get(Calendar.HOUR_OF_DAY), activityName)
                 val moveMin = max(1, (movingSec / 60.0).roundToInt())
                 val heartPts = computeHeartPoints(moveMin, cadence, paceSec)
 

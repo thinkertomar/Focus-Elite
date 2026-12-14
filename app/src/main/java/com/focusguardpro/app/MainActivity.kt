@@ -235,11 +235,14 @@ class MainActivity : AppCompatActivity() {
                 if (FocusLayerManager.isLockedUntilCalendarHoliday(this@MainActivity)) {
                     val rejectionMsg = FocusLayerManager.getSameDayHolidayRejectionNotice(this@MainActivity)
                     val extraHolidayRule = if (rejectionMsg != null) "\n\n$rejectionMsg" else "\n\n• Calendar Holidays must be scheduled ≥24 hours in advance."
+                    val reqSteps = CognitiveFrictionGate.getCurrentStepTarget(this@MainActivity)
+                    val reqSquats = CognitiveFrictionGate.getCurrentSquatTarget(this@MainActivity)
+                    val usedBreaks = FocusLayerManager.getAdaptiveBreaksUsedToday(this@MainActivity)
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("🔒 Fortress Focus Lock Active")
                         .setMessage(
                             "Your Focus Layer (${FocusLayerManager.formatWindowSummary(this@MainActivity)}) is strictly locked.\n" +
-                                "• Emergency 15m breaks & rule changes require Physical Proof-of-Effort (25 steps or 10 squats).$extraHolidayRule"
+                                "• Emergency 15m breaks ($usedBreaks/${FocusLayerManager.MAX_ADAPTIVE_BREAKS_PER_DAY} used today, ${FocusLayerManager.ADAPTIVE_BREAK_COOLDOWN_MINUTES}m cooldown) & rule changes require Physical Proof-of-Effort ($reqSteps steps or $reqSquats squats).$extraHolidayRule"
                         )
                         .setPositiveButton("⚙️ Focus Hub") { _, _ ->
                             startActivity(
@@ -249,14 +252,29 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                         .setNeutralButton("🏋️ 15m Break (Proof)") { _, _ ->
+                            val (canBreak, denyReason) = FocusLayerManager.canGrantAdaptiveBreak(this@MainActivity)
+                            if (!canBreak) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "🛡️ ${denyReason ?: "Adaptive break unavailable right now."}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                return@setNeutralButton
+                            }
                             CognitiveFrictionGate.show(
                                 context = this@MainActivity,
                                 title = "Unlock 15-Minute Adaptive Break",
-                                reasonPrompt = "Complete physical proof-of-effort (25 verified steps or 10 squats) + commitment phrase to earn a 15-minute break."
+                                reasonPrompt = "Complete physical proof-of-effort ($reqSteps verified steps or $reqSquats squats) + commitment phrase to earn a 15-minute break."
                             ) {
-                                FocusLayerManager.grantAdaptiveBreak(this@MainActivity, 15)
-                                Toast.makeText(this@MainActivity, "🔓 Proof verified! 15-Minute Break granted.", Toast.LENGTH_SHORT).show()
-                                applyDynamicThemeToHome()
+                                if (FocusLayerManager.grantAdaptiveBreak(this@MainActivity, 15)) {
+                                    val countNow = FocusLayerManager.getAdaptiveBreaksUsedToday(this@MainActivity)
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "🔓 Proof verified! 15-Minute Break granted ($countNow/${FocusLayerManager.MAX_ADAPTIVE_BREAKS_PER_DAY} today).",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    applyDynamicThemeToHome()
+                                }
                             }
                         }
                         .setNegativeButton("📅 Plan Future Holiday") { _, _ ->
@@ -658,10 +676,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupPermissionsUI() {
         findViewById<Button>(R.id.usageAccessButton)?.setOnClickListener {
+            if (hasUsageStatsPermission()) {
+                Toast.makeText(this, "✓ Usage Access is already active.", Toast.LENGTH_SHORT).show()
+                updatePermissionButtonStates()
+                return@setOnClickListener
+            }
             SettingsTamperGuard.grantPermissionSetupGrace(this, 180_000L)
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         }
         findViewById<Button>(R.id.accessibilityButton)?.setOnClickListener {
+            if (isAccessibilityServiceEnabled() && BlockerAccessibilityService.instance != null) {
+                Toast.makeText(this, "✓ Accessibility Shield is already active.", Toast.LENGTH_SHORT).show()
+                updatePermissionButtonStates()
+                return@setOnClickListener
+            }
             val criteriaDone = UiThemePrefs.isSetupCategoriesConfigured(this)
             val scheduleDone = UiThemePrefs.isSetupScheduleConfigured(this)
             if (!criteriaDone || !scheduleDone) {
@@ -704,21 +732,41 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.batteryOptButton)?.setOnClickListener {
-            SettingsTamperGuard.grantPermissionSetupGrace(this, 180_000L)
-            if (!isIgnoringBatteryOptimizations()) {
+            if (isIgnoringBatteryOptimizations()) {
+                Toast.makeText(this, "✓ Already unrestricted!", Toast.LENGTH_SHORT).show()
+                updatePermissionButtonStates()
+                return@setOnClickListener
+            }
+            val openBattery = { verified: Boolean ->
+                SettingsTamperGuard.grantPermissionSetupGrace(
+                    this,
+                    if (verified) 60_000L else 180_000L,
+                    verifiedByFriction = verified
+                )
                 val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                     data = Uri.parse("package:$packageName")
                 }
                 startActivity(intent)
+            }
+            if (SettingsTamperGuard.areAllCoreSetupPermissionsGranted(this) &&
+                SettingsTamperGuard.isFocusLockEnforcedNow(this)
+            ) {
+                CognitiveFrictionGate.show(
+                    context = this,
+                    title = "Battery Settings Access",
+                    reasonPrompt = "Fortress Lock is active. Complete proof-of-effort to open Battery Optimization settings."
+                ) {
+                    openBattery(true)
+                }
             } else {
-                Toast.makeText(this, "Already unrestricted!", Toast.LENGTH_SHORT).show()
+                openBattery(false)
             }
         }
         findViewById<Button>(R.id.btnDeviceAdmin)?.setOnClickListener {
-            SettingsTamperGuard.grantPermissionSetupGrace(this, 180_000L)
             val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
             val adminComponent = ComponentName(this, MyAdminReceiver::class.java)
             if (!dpm.isAdminActive(adminComponent)) {
+                SettingsTamperGuard.grantPermissionSetupGrace(this, 180_000L)
                 val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
                     putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
                     putExtra(
@@ -879,7 +927,7 @@ class MainActivity : AppCompatActivity() {
         if (hasUsage && hasAccess && hasBattery && hasAdmin) {
             allSetText.visibility = View.VISIBLE
             if (!hasNotifPerm) {
-                allSetText.text = "🔔 Tap here to enable Smart Notifications & 1-Tap Pay Safe"
+                allSetText.text = "🔔 Tap here to enable Smart Notifications"
                 allSetText.setOnClickListener {
                     SmartNotificationManager.requestNotificationPermissionIfNeeded(
                         activity = this,
@@ -899,7 +947,7 @@ class MainActivity : AppCompatActivity() {
                 hasAccessSetting && !isAccessLive -> "⚠️ After APK update, MIUI/OS paused Accessibility. Tap the button below, turn Focus Elite Accessibility OFF then ON."
                 !UiThemePrefs.isSetupCategoriesConfigured(this) -> "Guided Setup: Step 2 → Tap 'Category Settings' above to define Study/Improve/Ignore apps"
                 !UiThemePrefs.isSetupScheduleConfigured(this) -> "Guided Setup: Step 3 → Tap 'Focus Layer' banner above to confirm your schedule"
-                coreReady && !hasNotifPerm -> "🔔 Final Step: Tap here to enable Smart Notifications & 1-Tap Pay Safe"
+                coreReady && !hasNotifPerm -> "🔔 Final Step: Tap here to enable Smart Notifications"
                 else -> "Guided Setup: Step 4 → Enable Device Admin & Accessibility Shield below"
             }
             allSetText.text = nextHint
@@ -930,7 +978,7 @@ class MainActivity : AppCompatActivity() {
                 SmartNotificationManager.refreshNow(this)
                 Toast.makeText(
                     this,
-                    "🔔 Smart Notifications Enabled! Live Goals, Progress & 1-Tap Pay Safe are now in your shade.",
+                    "🔔 Smart Notifications Enabled! Live Goals & Progress are now in your shade.",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -1243,15 +1291,28 @@ class MainActivity : AppCompatActivity() {
     private fun onAppToggleClicked(app: AppModel, isChecked: Boolean) {
         val cap = UiThemePrefs.getDefaultSuggestionLimitMinutes(this)
         val isBrowser = BlockPolicyEngine.isBrowserPackage(app.packageName)
-        if (!isChecked && FocusLayerManager.isLockedUntilCalendarHoliday(this)) {
+        val isFortressOrFocusActive = FocusLayerManager.isLockedUntilCalendarHoliday(this) ||
+            FocusLayerManager.isActiveNow(this)
+        if (!isChecked && isFortressOrFocusActive) {
             refreshHomeData()
+            val reqSteps = CognitiveFrictionGate.getCurrentStepTarget(this)
+            val reqSquats = CognitiveFrictionGate.getCurrentSquatTarget(this)
             CognitiveFrictionGate.show(
                 context = this,
-                title = "Unblock ${app.appName}",
-                reasonPrompt = "Fortress Lock is active. Complete physical proof-of-effort (25 steps or 10 squats) to unblock ${app.appName}."
+                title = "10-Minute Temporary Pass — ${app.appName}",
+                reasonPrompt = "Fortress Lock is active. Full-day unblock is disabled; complete proof-of-effort ($reqSteps steps or $reqSquats squats) for a 10-minute temporary pass."
             ) {
-                BlockPolicyEngine.setAppBlocked(this, app.packageName, false, cap)
-                Toast.makeText(this, "🔓 ${app.appName} unblocked via Proof-of-Effort", Toast.LENGTH_SHORT).show()
+                if (isBrowser) {
+                    BlockPolicyEngine.grantTemporaryPass(this, app.packageName, BlockPolicyEngine.MAX_TEMP_PASS_MINUTES)
+                    BlockPolicyEngine.grantTemporaryPass(this, BlockPolicyEngine.ALL_BROWSERS_UNBLOCK_KEY, BlockPolicyEngine.MAX_TEMP_PASS_MINUTES)
+                } else {
+                    BlockPolicyEngine.grantTemporaryPass(this, app.packageName, BlockPolicyEngine.MAX_TEMP_PASS_MINUTES)
+                }
+                Toast.makeText(
+                    this,
+                    "⏱️ ${app.appName}: 10-minute temporary pass granted (shield re-engages automatically).",
+                    Toast.LENGTH_LONG
+                ).show()
                 refreshHomeData()
             }
         } else {
@@ -1397,6 +1458,10 @@ class MainActivity : AppCompatActivity() {
                 "Select a preset or enter daily cap in minutes:"
         }
 
+        val isFortressOrFocusActive = FocusLayerManager.isLockedUntilCalendarHoliday(this) ||
+            FocusLayerManager.isActiveNow(this)
+        val neutralLabel = if (isFortressOrFocusActive) "⏱️ 10m Temp Pass" else "Clear Limit & Unblock"
+
         AlertDialog.Builder(this)
             .setTitle(dialogTitle)
             .setMessage(dialogMessage)
@@ -1422,7 +1487,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show()
                     loadAppList()
                 }
-                if (isLooseningLimit && FocusLayerManager.isLockedUntilCalendarHoliday(this)) {
+                if (isLooseningLimit && isFortressOrFocusActive) {
                     CognitiveFrictionGate.show(
                         context = this,
                         title = "Increase Limit — ${if (isBrowser) "All Browsers" else app.appName}",
@@ -1434,8 +1499,29 @@ class MainActivity : AppCompatActivity() {
                     applyAction()
                 }
             }
-            .setNeutralButton("Clear Limit & Unblock") { _, _ ->
-                val clearAction = {
+            .setNeutralButton(neutralLabel) { _, _ ->
+                if (isFortressOrFocusActive) {
+                    val reqSteps = CognitiveFrictionGate.getCurrentStepTarget(this)
+                    val reqSquats = CognitiveFrictionGate.getCurrentSquatTarget(this)
+                    CognitiveFrictionGate.show(
+                        context = this,
+                        title = "10-Minute Temporary Pass — ${app.appName}",
+                        reasonPrompt = "During active Fortress Lock / Focus Window, full-day unblocking is disabled. Complete proof-of-effort ($reqSteps steps or $reqSquats squats) to unlock a 10-minute temporary pass."
+                    ) {
+                        if (isBrowser) {
+                            BlockPolicyEngine.grantTemporaryPass(this, app.packageName, BlockPolicyEngine.MAX_TEMP_PASS_MINUTES)
+                            BlockPolicyEngine.grantTemporaryPass(this, BlockPolicyEngine.ALL_BROWSERS_UNBLOCK_KEY, BlockPolicyEngine.MAX_TEMP_PASS_MINUTES)
+                        } else {
+                            BlockPolicyEngine.grantTemporaryPass(this, app.packageName, BlockPolicyEngine.MAX_TEMP_PASS_MINUTES)
+                        }
+                        Toast.makeText(
+                            this,
+                            "⏱️ 10-minute temporary pass granted for ${app.appName}. Limit remains protected after pass expires.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        loadAppList()
+                    }
+                } else {
                     if (isBrowser) {
                         BlockPolicyEngine.setSharedBrowserLimitMinutes(this, BlockPolicyEngine.DEFAULT_SHARED_BROWSER_LIMIT_MINUTES)
                         HardBlockManager.setHardBlocked(this, app.packageName, false)
@@ -1447,17 +1533,6 @@ class MainActivity : AppCompatActivity() {
                         BlockPolicyEngine.setUnblockedForToday(this, app.packageName, true)
                     }
                     loadAppList()
-                }
-                if (FocusLayerManager.isLockedUntilCalendarHoliday(this)) {
-                    CognitiveFrictionGate.show(
-                        context = this,
-                        title = "Clear Limit & Unblock — ${app.appName}",
-                        reasonPrompt = "Unblocking ${app.appName} during active Fortress Lock requires Physical Proof-of-Effort."
-                    ) {
-                        clearAction()
-                    }
-                } else {
-                    clearAction()
                 }
             }
             .setNegativeButton("Cancel", null)

@@ -119,8 +119,24 @@ class FocusNotificationMuteService : NotificationListenerService() {
         }
 
         fun openNotificationListenerSettings(context: Context) {
+            if (isNotificationListenerEnabled(context)) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    try {
+                        android.widget.Toast.makeText(
+                            context.applicationContext,
+                            "✓ Smart Mute Notification Access is already active.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    } catch (_: Throwable) {}
+                }
+                return
+            }
             try {
-                SettingsTamperGuard.grantPermissionSetupGrace(context, 180_000L)
+                if (!SettingsTamperGuard.areAllCoreSetupPermissionsGranted(context) ||
+                    !SettingsTamperGuard.isFocusLockEnforcedNow(context)
+                ) {
+                    SettingsTamperGuard.grantPermissionSetupGrace(context, 120_000L)
+                }
                 val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }

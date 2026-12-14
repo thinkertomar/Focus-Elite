@@ -534,34 +534,67 @@ object UpdatesHealthAndFeedbackSectionBuilder {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { marginStart = dp(activity, 8f) }
                     setOnClickListener {
-                        SettingsTamperGuard.grantPermissionSetupGrace(activity, 180_000L)
-                        when (item.id) {
-                            "usage" -> activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                            "criteria" -> activity.startActivity(Intent(activity, CategorySettingsActivity::class.java))
-                            "admin" -> {
-                                val comp = ComponentName(activity, MyAdminReceiver::class.java)
-                                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                                    putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp)
-                                    putExtra(
-                                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                        "Protects Focus Elite from uninstallation during active focus hours."
-                                    )
-                                }
-                                activity.startActivity(intent)
-                            }
-                            "accessibility" -> activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                            "battery_clock" -> {
-                                try {
-                                    activity.startActivity(
-                                        Intent(
-                                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                            Uri.parse("package:${activity.packageName}")
+                        if (item.id == "criteria") {
+                            activity.startActivity(Intent(activity, CategorySettingsActivity::class.java))
+                            return@setOnClickListener
+                        }
+                        val alreadyGranted = when (item.id) {
+                            "usage" -> SettingsTamperGuard.hasUsageStatsPermission(activity)
+                            "admin" -> SettingsTamperGuard.isDeviceAdminAlreadyActive(activity)
+                            "accessibility" -> SettingsTamperGuard.isAccessibilityAlreadyEnabled(activity) && BlockerAccessibilityService.instance != null
+                            "battery_clock" -> SettingsTamperGuard.isIgnoringBatteryOptimizations(activity)
+                            else -> false
+                        }
+                        if (alreadyGranted) {
+                            Toast.makeText(activity, "✓ ${item.title} is already active.", Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
+                        val openTargetSettings = { verified: Boolean ->
+                            SettingsTamperGuard.grantPermissionSetupGrace(
+                                activity,
+                                if (verified) 60_000L else 180_000L,
+                                verifiedByFriction = verified
+                            )
+                            when (item.id) {
+                                "usage" -> activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                "admin" -> {
+                                    val comp = ComponentName(activity, MyAdminReceiver::class.java)
+                                    val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                                        putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp)
+                                        putExtra(
+                                            DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                            "Protects Focus Elite from uninstallation during active focus hours."
                                         )
-                                    )
-                                } catch (_: Throwable) {
-                                    activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    }
+                                    activity.startActivity(intent)
+                                }
+                                "accessibility" -> activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                "battery_clock" -> {
+                                    try {
+                                        activity.startActivity(
+                                            Intent(
+                                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                                Uri.parse("package:${activity.packageName}")
+                                            )
+                                        )
+                                    } catch (_: Throwable) {
+                                        activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    }
                                 }
                             }
+                        }
+                        if (SettingsTamperGuard.areAllCoreSetupPermissionsGranted(activity) &&
+                            SettingsTamperGuard.isFocusLockEnforcedNow(activity)
+                        ) {
+                            CognitiveFrictionGate.show(
+                                context = activity,
+                                title = "Open System Settings — ${item.title}",
+                                reasonPrompt = "Core shields and Fortress Lock are active. Complete proof-of-effort to open Android Settings briefly."
+                            ) {
+                                openTargetSettings(true)
+                            }
+                        } else {
+                            openTargetSettings(false)
                         }
                     }
                 }

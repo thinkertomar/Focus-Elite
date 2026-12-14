@@ -46,6 +46,10 @@ class WatchdogService : Service() {
         private const val LONG_WALK_GPS_THRESHOLD_MS = 600000L
         const val AWAY_THRESHOLD_MINUTES = 5
 
+        @Volatile
+        var isStepSensorListening: Boolean = false
+            private set
+
         fun start(context: Context) {
             if (AppLifecycleCoordinator.isRestoreInProgress) return
             val intent = Intent(context, WatchdogService::class.java)
@@ -153,8 +157,10 @@ class WatchdogService : Service() {
 
     private fun onSingleStepDetected() {
         try {
+            StepPrefs.rolloverCheck(this)
             val current = StepPrefs.getDailySteps(this) + 1
             StepPrefs.setDailySteps(this, current)
+            ActivityTelemetryEngine.recordHardwareStepDelta(this, 1, recordWalkSession = false)
             val reading = lastRawStepReading?.let { it + 1 } ?: current.toLong()
             trackWalkSession(reading)
         } catch (_: Exception) {}
@@ -232,6 +238,7 @@ class WatchdogService : Service() {
         }
 
         isStepCounterRegistered = registered
+        isStepSensorListening = registered
     }
 
     private fun updateStepBaseline(currentReading: Long) {
@@ -287,7 +294,13 @@ class WatchdogService : Service() {
             sensorSteps
         }
 
+        val addedSteps = (dailySteps - currentSteps).coerceAtLeast(0)
         StepPrefs.setDailySteps(this, dailySteps)
+        if (addedSteps in 1..2500) {
+            try {
+                ActivityTelemetryEngine.recordHardwareStepDelta(this, addedSteps, recordWalkSession = false)
+            } catch (_: Exception) {}
+        }
     }
 
     private fun trackWalkSession(currentReading: Long) {
@@ -379,6 +392,7 @@ class WatchdogService : Service() {
                         if (hcSteps != null && hcSteps.toInt() > StepPrefs.getDailySteps(this@WatchdogService)) {
                             StepPrefs.setDailySteps(this@WatchdogService, hcSteps.toInt())
                         }
+                        ActivityTelemetryEngine.syncTodayHealthConnectMetrics(this@WatchdogService)
                     }
                 } catch (_: Exception) {}
 
@@ -500,6 +514,8 @@ class WatchdogService : Service() {
 
         val sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         sensorManager?.unregisterListener(stepListener)
+        isStepCounterRegistered = false
+        isStepSensorListening = false
 
         try {
             finalizeGpsTracking()

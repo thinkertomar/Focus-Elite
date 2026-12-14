@@ -98,17 +98,25 @@ class ActivityStatsActivity : AppCompatActivity() {
     private val localStepListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent?) {
             if (event == null) return
+            val watchdogIsSingleWriter = WatchdogService.isStepSensorListening
             when (event.sensor.type) {
                 Sensor.TYPE_STEP_DETECTOR -> {
                     val added = event.values.firstOrNull()?.toInt() ?: 1
                     if (added > 0) {
-                        StepPrefs.rolloverCheck(this@ActivityStatsActivity)
-                        val current = StepPrefs.getDailySteps(this@ActivityStatsActivity)
-                        StepPrefs.setDailySteps(this@ActivityStatsActivity, current + added)
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            ActivityTelemetryEngine.recordHardwareStepDelta(this@ActivityStatsActivity, added)
-                            withContext(Dispatchers.Main) {
+                        if (watchdogIsSingleWriter) {
+                            // WatchdogService already writes StepPrefs & hourly buckets — only refresh UI
+                            lifecycleScope.launch(Dispatchers.Main) {
                                 refreshStepStats()
+                            }
+                        } else {
+                            StepPrefs.rolloverCheck(this@ActivityStatsActivity)
+                            val current = StepPrefs.getDailySteps(this@ActivityStatsActivity)
+                            StepPrefs.setDailySteps(this@ActivityStatsActivity, current + added)
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                ActivityTelemetryEngine.recordHardwareStepDelta(this@ActivityStatsActivity, added)
+                                withContext(Dispatchers.Main) {
+                                    refreshStepStats()
+                                }
                             }
                         }
                     }
@@ -122,13 +130,20 @@ class ActivityStatsActivity : AppCompatActivity() {
                     val delta = (totalSinceBoot - lastCounterBaseline).coerceAtLeast(0)
                     lastCounterBaseline = totalSinceBoot
                     if (delta in 1..500) {
-                        StepPrefs.rolloverCheck(this@ActivityStatsActivity)
-                        val current = StepPrefs.getDailySteps(this@ActivityStatsActivity)
-                        StepPrefs.setDailySteps(this@ActivityStatsActivity, current + delta)
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            ActivityTelemetryEngine.recordHardwareStepDelta(this@ActivityStatsActivity, delta)
-                            withContext(Dispatchers.Main) {
+                        if (watchdogIsSingleWriter) {
+                            // WatchdogService is active single writer — avoid double-incrementing StepPrefs
+                            lifecycleScope.launch(Dispatchers.Main) {
                                 refreshStepStats()
+                            }
+                        } else {
+                            StepPrefs.rolloverCheck(this@ActivityStatsActivity)
+                            val current = StepPrefs.getDailySteps(this@ActivityStatsActivity)
+                            StepPrefs.setDailySteps(this@ActivityStatsActivity, current + delta)
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                ActivityTelemetryEngine.recordHardwareStepDelta(this@ActivityStatsActivity, delta)
+                                withContext(Dispatchers.Main) {
+                                    refreshStepStats()
+                                }
                             }
                         }
                     }
@@ -146,6 +161,7 @@ class ActivityStatsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 HealthConnectManager.syncPastDaysSteps(this@ActivityStatsActivity, 7)
+                ActivityTelemetryEngine.syncTodayHealthConnectMetrics(this@ActivityStatsActivity, force = true)
             } catch (_: Exception) {}
             refreshStepStats()
             loadWeeklyTrend()
@@ -641,17 +657,9 @@ class ActivityStatsActivity : AppCompatActivity() {
 
         val telemetry = withContext(Dispatchers.IO) {
             StepPrefs.rolloverCheck(ctx)
-            var steps = StepPrefs.getDailySteps(ctx)
-
             if (HealthConnectManager.isSupported(ctx)) {
                 try {
-                    if (HealthConnectManager.hasStepsPermission(ctx)) {
-                        val hcSteps = (HealthConnectManager.getTodaySteps(ctx) ?: 0L).toInt()
-                        if (hcSteps > steps) {
-                            steps = hcSteps
-                            StepPrefs.setDailySteps(ctx, steps)
-                        }
-                    }
+                    ActivityTelemetryEngine.syncTodayHealthConnectMetrics(ctx, force = false)
                 } catch (_: Exception) {}
             }
             ActivityTelemetryEngine.loadDayTelemetry(ctx, todayStartMs)

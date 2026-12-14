@@ -1,483 +1,219 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/scrollInsightsDashboard"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#080D12"
-    android:fillViewport="true"
-    android:fitsSystemWindows="true">
+    android:background="@color/background_dark"
+    android:orientation="vertical"
+    tools:viewBindingIgnore="true">
 
-    <LinearLayout
+    <ScrollView
+        android:id="@+id/scrollInsightsDashboard"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="24dp">
+        android:layout_height="match_parent"
+        android:fillViewport="true">
 
-        <!-- A. COMPACT HEADER + SEGMENTED 7D / 30D PILL SWITCHER -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="vertical"
+            android:padding="16dp">
 
             <TextView
                 android:id="@+id/btnInsightsBack"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:paddingEnd="12dp"
-                android:text="←"
-                android:textColor="#F1F5F9"
-                android:textSize="20sp"
+                android:layout_height="wrap_content"
+                android:paddingVertical="8dp"
+                android:text="← Back"
+                android:textColor="@color/improve_blue"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Discipline Insights"
-                    android:textColor="#F1F5F9"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvInsightsSubtitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Study &amp; Focus (40) • Fitness Tracker (35) • Sleep &amp; Recovery (25)"
-                    android:textColor="#8995A3"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <!-- Modern Segmented Pill Toggle (preserves rg_time_range / rb_7_days / rb_30_days IDs) -->
-            <RadioGroup
-                android:id="@id/rg_time_range"
+            <TextView
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
-                android:background="@drawable/bg_fitness_surface_secondary"
-                android:checkedButton="@id/rb_7_days"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="2dp">
-
-                <RadioButton
-                    android:id="@id/rb_7_days"
-                    android:layout_width="46dp"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/bg_fitness_pill"
-                    android:button="@null"
-                    android:gravity="center"
-                    android:text="7D"
-                    android:textColor="#16D99A"
-                    android:textSize="11.5sp"
-                    android:textStyle="bold" />
-
-                <RadioButton
-                    android:id="@id/rb_30_days"
-                    android:layout_width="48dp"
-                    android:layout_height="match_parent"
-                    android:button="@null"
-                    android:gravity="center"
-                    android:text="30D"
-                    android:textColor="#8995A3"
-                    android:textSize="11.5sp"
-                    android:textStyle="bold" />
-            </RadioGroup>
-        </LinearLayout>
-
-        <!-- B. EXECUTIVE DISCIPLINE SYNERGY HERO (Score Ring + 3-Pillar Breakdown) -->
-        <LinearLayout
-            android:id="@+id/cardSynergyHero"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/bg_fitness_surface"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="14dp">
-
-            <!-- Left: Score Ring + Grade Pill -->
-            <LinearLayout
-                android:layout_width="124dp"
                 android:layout_height="wrap_content"
-                android:gravity="center"
-                android:orientation="vertical">
+                android:text="Discipline Insights"
+                android:textColor="@color/text_primary"
+                android:textSize="22sp"
+                android:textStyle="bold" />
 
-                <FrameLayout
-                    android:layout_width="112dp"
-                    android:layout_height="112dp">
+            <TextView
+                android:id="@+id/tvInsightsSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
 
-                    <com.focusguardpro.app.RingProgressView
-                        android:id="@+id/synergyHeroRing"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent" />
+            <RadioGroup
+                android:id="@+id/rg_time_range"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:orientation="horizontal">
 
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="center"
-                        android:gravity="center"
-                        android:orientation="vertical">
+                <RadioButton
+                    android:id="@+id/rb_7_days"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="7 Days"
+                    android:textColor="@color/text_primary" />
 
-                        <TextView
-                            android:id="@id/tv_synergy_score"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="--/100"
-                            android:textColor="#F1F5F9"
-                            android:textSize="22sp"
-                            android:textStyle="bold" />
+                <RadioButton
+                    android:id="@+id/rb_30_days"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:text="30 Days"
+                    android:textColor="@color/text_primary" />
+            </RadioGroup>
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:letterSpacing="0.06"
-                            android:text="SYNERGY"
-                            android:textColor="#8995A3"
-                            android:textSize="9sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-                </FrameLayout>
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_card_hero"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <com.focusguardpro.app.RingProgressView
+                    android:id="@+id/synergyHeroRing"
+                    android:layout_width="140dp"
+                    android:layout_height="140dp" />
+
+                <TextView
+                    android:id="@+id/tv_synergy_score"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="0"
+                    android:textColor="@color/text_primary"
+                    android:textSize="28sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvSynergyGradeBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:background="@drawable/bg_fitness_pill"
-                    android:gravity="center"
-                    android:maxLines="2"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="4dp"
-                    android:text="Grade —"
-                    android:textAlignment="center"
-                    android:textColor="#16D99A"
-                    android:textSize="10.5sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Right: 3-Pillar Synergy Breakdown -->
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="14dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:letterSpacing="0.05"
-                    android:text="3-PILLAR SYNERGY BREAKDOWN"
-                    android:textColor="#8995A3"
-                    android:textSize="9.5sp"
+                    android:textColor="@color/success_green"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
-                <!-- Pillar 1: Study & Focus (/40) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
+                    android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
                     <TextView
+                        android:id="@+id/tv_avg_focus"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
                         android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="Study &amp; Focus"
-                        android:textColor="#F1F5F9"
-                        android:textSize="11.5sp"
-                        android:textStyle="bold" />
+                        android:gravity="center"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
 
                     <TextView
-                        android:id="@+id/tvPillarScreenScore"
-                        android:layout_width="wrap_content"
+                        android:id="@+id/tv_avg_steps"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:text="0 / 40"
-                        android:textColor="#27C7C9"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvAvgBestDay"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:id="@+id/tvPillarScreenScore"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
 
                 <ProgressBar
                     android:id="@+id/pbPillarScreen"
-                    style="?android:progressBarStyleHorizontal"
+                    style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="match_parent"
-                    android:layout_height="4dp"
-                    android:layout_marginTop="3dp"
-                    android:max="100"
-                    android:progress="0"
-                    android:progressBackgroundTint="#17212B"
-                    android:progressTint="#27C7C9" />
+                    android:layout_height="8dp"
+                    android:layout_marginBottom="8dp" />
 
-                <!-- Pillar 2: Fitness Tracker — Steps + Genuine Exercise Sets (/35) -->
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/tvPillarStepScore"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="Fitness Tracker"
-                        android:textColor="#F1F5F9"
-                        android:textSize="11.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvPillarStepScore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0 / 35"
-                        android:textColor="#16D99A"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
 
                 <ProgressBar
                     android:id="@+id/pbPillarStep"
-                    style="?android:progressBarStyleHorizontal"
+                    style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="match_parent"
-                    android:layout_height="4dp"
-                    android:layout_marginTop="3dp"
-                    android:max="100"
-                    android:progress="0"
-                    android:progressBackgroundTint="#17212B"
-                    android:progressTint="#16D99A" />
+                    android:layout_height="8dp"
+                    android:layout_marginBottom="8dp" />
 
-                <!-- Pillar 3: Clinical Sleep & Recovery Grade (/25) -->
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/tvPillarWorkoutScore"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="Sleep &amp; Recovery"
-                        android:textColor="#F1F5F9"
-                        android:textSize="11.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvPillarWorkoutScore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="— / 25"
-                        android:textColor="#818CF8"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
 
                 <ProgressBar
                     android:id="@+id/pbPillarWorkout"
-                    style="?android:progressBarStyleHorizontal"
+                    style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="match_parent"
-                    android:layout_height="4dp"
-                    android:layout_marginTop="3dp"
-                    android:max="100"
-                    android:progress="0"
-                    android:progressBackgroundTint="#17212B"
-                    android:progressTint="#818CF8" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- C. COMPACT 3-COLUMN KPI SUMMARY STRIP -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:orientation="horizontal"
-            android:weightSum="3">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_fitness_surface"
-                android:orientation="vertical"
-                android:padding="11dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:letterSpacing="0.04"
-                    android:text="AVG STUDY"
-                    android:textColor="#8995A3"
-                    android:textSize="9.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@id/tv_avg_focus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="0h 0m"
-                    android:textColor="#F1F5F9"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:layout_height="8dp" />
             </LinearLayout>
 
             <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="2dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_fitness_surface"
-                android:orientation="vertical"
-                android:padding="11dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:letterSpacing="0.04"
-                    android:text="AVG STEPS"
-                    android:textColor="#8995A3"
-                    android:textSize="9.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@id/tv_avg_steps"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="0"
-                    android:textColor="#16D99A"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_fitness_surface"
-                android:orientation="vertical"
-                android:padding="11dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:letterSpacing="0.04"
-                    android:text="SLEEP &amp; RECOVERY"
-                    android:textColor="#8995A3"
-                    android:textSize="9.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvAvgBestDay"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="—"
-                    android:textColor="#818CF8"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- D. INTERACTIVE DISCIPLINE TREND CURVE CARD -->
-        <LinearLayout
-            android:id="@+id/cardSynergyTrendCurve"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/bg_fitness_surface"
-            android:orientation="vertical"
-            android:padding="14dp">
-
-            <LinearLayout
+                android:id="@+id/cardSynergyTrendCurve"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/tvTrendCurveTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Discipline Synergy Curve"
-                    android:textColor="#F1F5F9"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold" />
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp">
 
                 <TextView
                     android:id="@+id/tvTrendCurveCallout"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Drag curve to inspect"
-                    android:textColor="#27C7C9"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:layout_marginBottom="8dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <FrameLayout
+                    android:id="@+id/synergyTrendCurveContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="180dp" />
             </LinearLayout>
 
-            <FrameLayout
-                android:id="@+id/synergyTrendCurveContainer"
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rv_insights_breakdown"
                 android:layout_width="match_parent"
-                android:layout_height="136dp"
-                android:layout_marginTop="8dp" />
-        </LinearLayout>
-
-        <!-- E. DAY-BY-DAY AUDIT LIST -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:letterSpacing="0.05"
-                android:text="DAY-BY-DAY AUDIT"
-                android:textColor="#8995A3"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Tap any day for full report ›"
-                android:textColor="#27C7C9"
-                android:textSize="11sp" />
+                android:nestedScrollingEnabled="false" />
         </LinearLayout>
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@id/rv_insights_breakdown"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:nestedScrollingEnabled="false" />
-
-    </LinearLayout>
-</androidx.core.widget.NestedScrollView>
+    </ScrollView>
+</LinearLayout>

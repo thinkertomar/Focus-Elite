@@ -1,83 +1,76 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="2dp">
+    android:background="@drawable/bg_card"
+    android:orientation="vertical"
+    android:padding="10dp"
+    tools:viewBindingIgnore="true">
 
-    <!-- High-DPI Custom Canvas Rendered Command Deck Surface -->
-    <ImageView
-        android:id="@+id/iv_widget_command_canvas"
+    <RelativeLayout
+        android:id="@+id/layout_widget_ring"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:scaleType="fitXY"
-        android:contentDescription="Focus Elite Command Deck Widget" />
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
-    <!-- Interactive Touch Zones Overlay (3-Zone Cockpit) -->
+        <ImageView
+            android:id="@+id/iv_widget_command_canvas"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="Focus Elite Command Deck"
+            android:scaleType="fitCenter" />
+
+        <ImageView
+            android:id="@+id/iv_widget_steps_ring"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_centerInParent="true"
+            android:contentDescription="Steps ring"
+            android:visibility="gone" />
+    </RelativeLayout>
+
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="horizontal"
-        android:baselineAligned="false">
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <!-- Zone 1 (Left 33%): Dual Neon Rings (Screen Time vs Steps) -->
-        <RelativeLayout
-            android:id="@id/layout_widget_ring"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1.0"
-            android:clickable="true"
-            android:focusable="true">
-
-            <ImageView
-                android:id="@id/iv_widget_steps_ring"
-                android:layout_width="1dp"
-                android:layout_height="1dp"
-                android:visibility="gone"
-                android:contentDescription="Steps Ring" />
-        </RelativeLayout>
-
-        <!-- Zone 2 (Center 35%): Focus Layer Status & Shield Toggle -->
         <LinearLayout
-            android:id="@id/btn_widget_focus_toggle"
+            android:id="@+id/btn_widget_focus_toggle"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1.06"
-            android:orientation="vertical"
-            android:clickable="true"
-            android:focusable="true">
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:padding="6dp">
 
             <TextView
-                android:id="@id/tv_widget_focus_state"
-                android:layout_width="1dp"
-                android:layout_height="1dp"
-                android:visibility="gone"
-                android:text="ON" />
+                android:id="@+id/tv_widget_focus_state"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Focus"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Zone 3 (Right 32%): 1-Tap 25m + 40Hz Launch & Widget Studio -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="0.94"
-            android:orientation="vertical">
+        <TextView
+            android:id="@+id/btn_widget_quick_focus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="6dp"
+            android:text="Quick"
+            android:textColor="@color/improve_blue"
+            android:textSize="12sp" />
 
-            <!-- Top Action: 1-Tap Deep Focus 25m + 40Hz Gamma -->
-            <FrameLayout
-                android:id="@+id/btn_widget_quick_focus"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="0.68"
-                android:clickable="true"
-                android:focusable="true" />
-
-            <!-- Bottom Action: Open Widget Studio & Skins -->
-            <FrameLayout
-                android:id="@+id/btn_widget_open_studio"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="0.32"
-                android:clickable="true"
-                android:focusable="true" />
-        </LinearLayout>
+        <TextView
+            android:id="@+id/btn_widget_open_studio"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="6dp"
+            android:text="Studio"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
     </LinearLayout>
-</FrameLayout>
+</LinearLayout>

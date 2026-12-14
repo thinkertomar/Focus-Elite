@@ -1,512 +1,311 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/scrollPhysicalActivity"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#080D12"
+    android:background="@color/background_dark"
     android:fillViewport="true"
-    android:fitsSystemWindows="true">
+    tools:viewBindingIgnore="true">
 
     <LinearLayout
-        android:id="@+id/rootPhysicalActivityContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="20dp">
+        android:padding="16dp">
 
-        <!-- A. COMPACT HEADER -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingBottom="10dp">
 
             <TextView
-                android:id="@id/activityBackButton"
+                android:id="@+id/activityBackButton"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:paddingEnd="12dp"
-                android:text="←"
-                android:textColor="#F1F5F9"
-                android:textSize="20sp"
+                android:layout_height="wrap_content"
+                android:padding="8dp"
+                android:text="← Back"
+                android:textColor="@color/improve_blue"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:gravity="center"
                 android:text="Physical Activity"
-                android:textColor="#F1F5F9"
+                android:textColor="@color/text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvSensorStatusPill"
+                android:id="@+id/btnActivityReport"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_fitness_pill"
-                android:clickable="true"
-                android:focusable="true"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="4dp"
-                android:text="● Sensor Active"
-                android:textColor="#16D99A"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:padding="8dp"
+                android:text="Report"
+                android:textColor="@color/improve_blue"
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Shown ONLY when ACTIVITY_RECOGNITION permission is denied -->
-        <Button
-            android:id="@id/grantActivityPermissionButton"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/bg_fitness_cta_emerald"
-            android:text="Enable Hardware Step Sensor"
-            android:textAllCaps="false"
-            android:textColor="#080D12"
-            android:textSize="12.5sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
-
-        <!-- B. DAILY ACTIVITY HERO (Compact Horizontal Split) -->
-        <LinearLayout
-            android:id="@id/cardStepsRing"
-            android:layout_width="match_parent"
+        <TextView
+            android:id="@+id/tvSensorStatusPill"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/bg_fitness_surface"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="14dp">
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_fitness_pill"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="4dp"
+            android:text="Sensor Ready"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
 
-            <FrameLayout
-                android:layout_width="132dp"
-                android:layout_height="132dp">
-
-                <com.focusguardpro.app.RingProgressView
-                    android:id="@id/stepsRing"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@id/tvSteps"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0"
-                        android:textColor="#F1F5F9"
-                        android:textSize="26sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:letterSpacing="0.06"
-                        android:text="STEPS"
-                        android:textColor="#8995A3"
-                        android:textSize="9.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@id/tvStepGoalSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="of 8,000"
-                        android:textColor="#16D99A"
-                        android:textSize="10.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-            </FrameLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="14dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tvHeroGoalPercent"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0% of daily goal"
-                    android:textColor="#16D99A"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvHeroRemainingSteps"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="8,000 steps remaining today"
-                    android:textColor="#8995A3"
-                    android:textSize="11.5sp" />
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginVertical="8dp"
-                    android:background="#26313D" />
-
-                <TextView
-                    android:id="@+id/tvHeroPeakWindow"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Peak window: No movement logged yet"
-                    android:textColor="#F1F5F9"
-                    android:textSize="11.5sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="Tap to edit step goal ›"
-                    android:textColor="#27C7C9"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- C. COMPACT 2x2 METRIC GRID (Calories, Distance, Move Minutes, Weight) -->
-        <LinearLayout
+        <Button
+            android:id="@+id/grantActivityPermissionButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:orientation="horizontal"
-            android:weightSum="2">
+            android:text="Grant Activity Recognition"
+            android:visibility="gone" />
 
-            <!-- 1. Calories -->
-            <LinearLayout
-                android:id="@id/btnCaloriesGoal"
-                android:layout_width="0dp"
+        <!-- Hero Steps Ring Card -->
+        <LinearLayout
+            android:id="@+id/cardStepsRing"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_card_hero"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <com.focusguardpro.app.RingProgressView
+                android:id="@+id/stepsRing"
+                android:layout_width="150dp"
+                android:layout_height="150dp" />
+
+            <TextView
+                android:id="@+id/tvSteps"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_fitness_surface"
-                android:clickable="true"
-                android:focusable="true"
-                android:minHeight="88dp"
-                android:orientation="vertical"
-                android:padding="12dp">
+                android:layout_marginTop="8dp"
+                android:text="0"
+                android:textColor="@color/text_primary"
+                android:textSize="28sp"
+                android:textStyle="bold" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/tvStepGoalSub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="of 10,000 steps"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvHeroGoalPercent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:textColor="@color/success_green"
+                    android:textSize="12sp" />
 
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:letterSpacing="0.05"
-                        android:text="CALORIES"
-                        android:textColor="#8995A3"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@id/tvCaloriesBreakdownLink"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Curve ›"
-                        android:textColor="#27C7C9"
-                        android:textSize="10.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
+                <TextView
+                    android:id="@+id/tvHeroRemainingSteps"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:gravity="bottom"
-                    android:orientation="horizontal">
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
 
-                    <TextView
-                        android:id="@id/tvCalories"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0"
-                        android:textColor="#F1F5F9"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:layout_marginBottom="2dp"
-                        android:text="kcal"
-                        android:textColor="#8995A3"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <ProgressBar
-                    android:id="@id/pbCalories"
-                    style="?android:progressBarStyleHorizontal"
-                    android:layout_width="match_parent"
-                    android:layout_height="4dp"
-                    android:layout_marginTop="10dp"
-                    android:max="100"
-                    android:progress="0"
-                    android:progressBackgroundTint="#17212B"
-                    android:progressTint="#16D99A" />
+                <TextView
+                    android:id="@+id/tvHeroPeakWindow"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
             </LinearLayout>
+        </LinearLayout>
 
-            <!-- 2. Distance -->
+        <!-- Metrics Grid -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:orientation="horizontal">
+
             <LinearLayout
-                android:id="@id/btnDistanceDetail"
+                android:id="@+id/btnDistanceDetail"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_fitness_surface"
-                android:clickable="true"
-                android:focusable="true"
-                android:minHeight="88dp"
+                android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="12dp">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:letterSpacing="0.05"
-                        android:text="DISTANCE"
-                        android:textColor="#8995A3"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Curve ›"
-                        android:textColor="#27C7C9"
-                        android:textSize="10.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
+                <TextView
+                    android:id="@+id/tvDistance"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:gravity="bottom"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@id/tvDistance"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0.00"
-                        android:textColor="#F1F5F9"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:layout_marginBottom="2dp"
-                        android:text="km"
-                        android:textColor="#8995A3"
-                        android:textSize="11sp" />
-                </LinearLayout>
+                    android:text="0.0 km"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvDistanceSub"
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="Hourly windows &amp; pace"
-                    android:textColor="#8995A3"
-                    android:textSize="10.5sp" />
+                    android:text="Distance"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/btnOpenDistanceHistory"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="History →"
+                    android:textColor="@color/improve_blue"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btnCaloriesGoal"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/tvCalories"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0 kcal"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <ProgressBar
+                    android:id="@+id/pbCalories"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="6dp"
+                    android:layout_marginTop="4dp" />
+
+                <TextView
+                    android:id="@+id/tvCaloriesBreakdownLink"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Calories →"
+                    android:textColor="@color/improve_blue"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:orientation="horizontal"
-            android:weightSum="2">
+            android:layout_marginBottom="12dp"
+            android:orientation="horizontal">
 
-            <!-- 3. Move Minutes -->
             <LinearLayout
-                android:id="@id/btnMoveMinGoal"
+                android:id="@+id/btnMoveMinGoal"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_fitness_surface"
-                android:clickable="true"
-                android:focusable="true"
-                android:minHeight="88dp"
+                android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="12dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:letterSpacing="0.05"
-                        android:text="MOVE MINUTES"
-                        android:textColor="#8995A3"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@id/tvMoveMinBreakdownLink"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Curve ›"
-                        android:textColor="#27C7C9"
-                        android:textSize="10.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:gravity="bottom"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@id/tvMoveMin"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0"
-                        android:textColor="#F1F5F9"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:layout_marginBottom="2dp"
-                        android:text="min"
-                        android:textColor="#8995A3"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <ProgressBar
-                    android:id="@id/pbMoveMin"
-                    style="?android:progressBarStyleHorizontal"
-                    android:layout_width="match_parent"
-                    android:layout_height="4dp"
-                    android:layout_marginTop="10dp"
-                    android:max="100"
-                    android:progress="0"
-                    android:progressBackgroundTint="#17212B"
-                    android:progressTint="#16D99A" />
-            </LinearLayout>
-
-            <!-- 4. Weight -->
-            <LinearLayout
-                android:id="@id/btnWeightDetail"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_fitness_surface"
-                android:clickable="true"
-                android:focusable="true"
-                android:minHeight="88dp"
-                android:orientation="vertical"
-                android:padding="12dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:letterSpacing="0.05"
-                        android:text="WEIGHT"
-                        android:textColor="#8995A3"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Log ›"
-                        android:textColor="#27C7C9"
-                        android:textSize="10.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
 
                 <TextView
-                    android:id="@id/tvWeight"
+                    android:id="@+id/tvMoveMin"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:text="0 min"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <ProgressBar
+                    android:id="@+id/pbMoveMin"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="6dp"
+                    android:layout_marginTop="4dp" />
+
+                <TextView
+                    android:id="@+id/tvMoveMinBreakdownLink"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Move Min →"
+                    android:textColor="@color/improve_blue"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btnWeightDetail"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/tvWeight"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:text="-- kg"
-                    android:textColor="#F1F5F9"
-                    android:textSize="20sp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="Body mass history"
-                    android:textColor="#8995A3"
-                    android:textSize="10.5sp" />
+                    android:text="Weight Log"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- D. LATEST ACTIVITY CARD (Minimal 2-Second Hierarchy + Expandable Details) -->
+        <!-- Calisthenics CTA -->
+        <Button
+            android:id="@+id/btnStartCalisthenics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:text="Open Calisthenics Studio" />
+
+        <!-- Walk/Jog Telemetry Card -->
         <LinearLayout
             android:id="@+id/cardStravaTelemetry"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/bg_fitness_surface"
-            android:clickable="true"
-            android:focusable="true"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_card"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="14dp">
 
-            <!-- Compact Header: Icon + Simple Activity Name + Source/Time + GPS Recorded Pill + Details Toggle -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -515,81 +314,39 @@
 
                 <TextView
                     android:id="@+id/tvWalkJogStatusDot"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="11dp"
-                    android:background="@drawable/bg_fitness_surface_secondary"
-                    android:gravity="center"
-                    android:text="🚶"
-                    android:textColor="#16D99A"
-                    android:textSize="16sp" />
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="● "
+                    android:textColor="@color/success_green" />
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/tvAutoWalkJogHeader"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvAutoWalkJogHeader"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="Activity"
-                        android:textColor="#F1F5F9"
-                        android:textSize="15.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvAutoWalkJogSummaryLine"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="1dp"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="Auto-detected · No session yet today"
-                        android:textColor="#8995A3"
-                        android:textSize="11.5sp" />
-                </LinearLayout>
+                    android:text="Walk / Jog Telemetry"
+                    android:textColor="@color/text_primary"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvSessionGpsBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_fitness_pill"
-                    android:paddingHorizontal="7dp"
-                    android:paddingVertical="3dp"
-                    android:text="GPS"
-                    android:textColor="#16D99A"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/tvOpenFullPaceHistory"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:minHeight="32dp"
-                    android:gravity="center_vertical"
-                    android:paddingHorizontal="4dp"
-                    android:text="Details ⌄"
-                    android:textColor="#27C7C9"
-                    android:textSize="11.5sp"
-                    android:textStyle="bold" />
+                    android:textColor="@color/improve_blue"
+                    android:textSize="11sp" />
             </LinearLayout>
 
-            <!-- Primary Hero Metric: Distance -->
-            <LinearLayout
-                android:id="@+id/llHeroDistanceRow"
+            <TextView
+                android:id="@+id/tvAutoWalkJogSummaryLine"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:layout_marginBottom="12dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
                 android:gravity="bottom"
                 android:orientation="horizontal">
 
@@ -597,511 +354,267 @@
                     android:id="@+id/tvActivityHeroDistance"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFeatureSettings="tnum"
-                    android:includeFontPadding="false"
-                    android:text="—"
-                    android:textColor="#F1F5F9"
-                    android:textSize="30sp"
+                    android:text="0.00"
+                    android:textColor="@color/text_primary"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvActivityHeroUnit"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="5dp"
-                    android:layout_marginBottom="3dp"
+                    android:layout_marginStart="4dp"
                     android:text="km"
-                    android:textColor="#8995A3"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:textColor="@color/text_secondary" />
             </LinearLayout>
 
-            <!-- Essential 3-Column Metrics Strip -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_fitness_surface_secondary"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="10dp"
-                android:weightSum="3">
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvMovingTime"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFeatureSettings="tnum"
-                        android:text="—"
-                        android:textColor="#F1F5F9"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvMetric1Label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Moving Time"
-                        android:textColor="#8995A3"
-                        android:textSize="10.5sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                        android:text="Avg Pace"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
 
                     <TextView
                         android:id="@+id/tvAvgPace"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFeatureSettings="tnum"
-                        android:text="—"
-                        android:textColor="#16D99A"
-                        android:textSize="15sp"
+                        android:text="--"
+                        android:textColor="@color/text_primary"
                         android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <TextView
                         android:id="@+id/tvMetric2Label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Avg Pace"
-                        android:textColor="#8995A3"
-                        android:textSize="10.5sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                        android:text="Avg Speed"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
 
                     <TextView
                         android:id="@+id/tvAvgSpeed"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFeatureSettings="tnum"
-                        android:text="—"
-                        android:textColor="#27C7C9"
-                        android:textSize="15sp"
+                        android:text="--"
+                        android:textColor="@color/text_primary"
                         android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <TextView
                         android:id="@+id/tvMetric3Label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Avg Speed"
-                        android:textColor="#8995A3"
-                        android:textSize="10.5sp" />
+                        android:text="Moving"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/tvMovingTime"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="--"
+                        android:textColor="@color/text_primary"
+                        android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Secondary Expandable Details Drawer (Collapsed by default) -->
             <LinearLayout
                 android:id="@+id/llActivityDetailsDrawer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="vertical"
-                android:visibility="gone">
+                android:layout_marginTop="8dp"
+                android:orientation="vertical">
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginBottom="12dp"
-                    android:background="#1E2B38" />
-
-                <!-- Timing & Supporting Metrics Row 1 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/tvDetailElapsed"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:orientation="horizontal"
-                    android:weightSum="2">
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
 
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Elapsed Time"
-                            android:textColor="#8995A3"
-                            android:textSize="10.5sp" />
-
-                        <TextView
-                            android:id="@+id/tvDetailElapsed"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:fontFeatureSettings="tnum"
-                            android:text="—"
-                            android:textColor="#F1F5F9"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Paused"
-                            android:textColor="#8995A3"
-                            android:textSize="10.5sp" />
-
-                        <TextView
-                            android:id="@+id/tvDetailPaused"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:fontFeatureSettings="tnum"
-                            android:text="—"
-                            android:textColor="#F1F5F9"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- Supporting Metrics Row 2 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/tvDetailPaused"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:orientation="horizontal"
-                    android:weightSum="2">
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
 
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Calories"
-                            android:textColor="#8995A3"
-                            android:textSize="10.5sp" />
-
-                        <TextView
-                            android:id="@+id/tvDetailCalories"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:fontFeatureSettings="tnum"
-                            android:text="—"
-                            android:textColor="#F1F5F9"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Cadence"
-                            android:textColor="#8995A3"
-                            android:textSize="10.5sp" />
-
-                        <TextView
-                            android:id="@+id/tvStepCadence"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:fontFeatureSettings="tnum"
-                            android:text="—"
-                            android:textColor="#F1F5F9"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- Recording Metadata Row 3 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/tvDetailCalories"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:orientation="horizontal"
-                    android:weightSum="2">
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
 
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                <TextView
+                    android:id="@+id/tvStepCadence"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="GPS Data"
-                            android:textColor="#8995A3"
-                            android:textSize="10.5sp" />
+                <TextView
+                    android:id="@+id/tvDetailGpsStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
 
-                        <TextView
-                            android:id="@+id/tvDetailGpsStatus"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="—"
-                            android:textColor="#F1F5F9"
-                            android:textSize="12.5sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
+                <TextView
+                    android:id="@+id/tvDetailSource"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
 
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Recording Source"
-                            android:textColor="#8995A3"
-                            android:textSize="10.5sp" />
-
-                        <TextView
-                            android:id="@+id/tvDetailSource"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="—"
-                            android:textColor="#F1F5F9"
-                            android:textSize="12.5sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- Pace Analysis (Shown inside Details ONLY when verified splits exist) -->
                 <LinearLayout
                     android:id="@+id/llDetailsPaceSection"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone">
+                    android:orientation="vertical">
 
                     <com.focusguardpro.app.StravaPaceChartView
                         android:id="@+id/stravaPaceChart"
                         android:layout_width="match_parent"
-                        android:layout_height="128dp"
-                        android:layout_marginTop="4dp" />
+                        android:layout_height="140dp" />
 
                     <LinearLayout
                         android:id="@+id/llKmSplitsContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
                         android:orientation="vertical" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/btnOpenDistanceHistory"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_fitness_surface_secondary"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:minHeight="40dp"
-                    android:paddingVertical="9dp"
-                    android:text="Open Full Pace &amp; Activity History ›"
-                    android:textColor="#27C7C9"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvOpenFullPaceHistory"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Open Pace History →"
+                android:textColor="@color/improve_blue"
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- E. WEEKLY ACTIVITY VISUALIZATION (Compact & Proportional) -->
+        <!-- Weekly Steps Chart -->
         <LinearLayout
-            android:id="@+id/cardWeeklyActivity"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/bg_fitness_surface"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_card"
             android:orientation="vertical"
             android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="6dp"
-                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <TextView
+                    android:id="@+id/tvStreak"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Weekly Activity"
-                    android:textColor="#F1F5F9"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:textColor="@color/success_green"
+                    android:textSize="12sp" />
 
                 <TextView
-                    android:id="@id/tvStreak"
+                    android:id="@+id/tvPersonalBest"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0-day streak"
-                    android:textColor="#8995A3"
-                    android:textSize="11.5sp"
-                    android:textStyle="bold" />
+                    android:textColor="@color/improve_blue"
+                    android:textSize="12sp" />
             </LinearLayout>
+
+            <com.focusguardpro.app.SimpleBarChartView
+                android:id="@+id/weeklyStepsChart"
+                android:layout_width="match_parent"
+                android:layout_height="160dp"
+                android:layout_marginTop="8dp" />
 
             <TextView
                 android:id="@+id/tvWeeklyEmptyState"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginVertical="4dp"
-                android:text="No weekly step activity recorded yet. Steps will populate across the 7-day bars as you move."
-                android:textColor="#8995A3"
-                android:textSize="11.5sp"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
                 android:visibility="gone" />
 
-            <com.focusguardpro.app.SimpleBarChartView
-                android:id="@id/weeklyStepsChart"
-                android:layout_width="match_parent"
-                android:layout_height="96dp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/tvWeeklyHistoryLink"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@id/tvPersonalBest"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Personal best this week: —"
-                    android:textColor="#8995A3"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/tvWeeklyHistoryLink"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:text="7D History ›"
-                    android:textColor="#27C7C9"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:layout_marginTop="6dp"
+                android:text="Weekly History →"
+                android:textColor="@color/improve_blue"
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- F. STRENGTH & CALISTHENICS SECTION (Compact & Action-Focused) -->
+        <!-- Workout History Section -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/bg_fitness_surface"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_card"
             android:orientation="vertical"
             android:padding="14dp">
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/tvLatestWorkoutSummary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="10dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Strength &amp; Calisthenics"
-                        android:textColor="#F1F5F9"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvLatestWorkoutSummary"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="No sessions logged yet • Sets, reps &amp; holds"
-                        android:textColor="#8995A3"
-                        android:textSize="11.5sp" />
-                </LinearLayout>
-
-                <Button
-                    android:id="@id/btnStartCalisthenics"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_fitness_cta_emerald"
-                    android:minHeight="36dp"
-                    android:paddingHorizontal="14dp"
-                    android:text="+ Log Workout"
-                    android:textAllCaps="false"
-                    android:textColor="#080D12"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/tvToggleWorkoutHistory"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:paddingVertical="2dp"
-                android:text="View session history ▾"
-                android:textColor="#27C7C9"
-                android:textSize="11.5sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
+                android:paddingVertical="6dp"
+                android:text="Show Workout History"
+                android:textColor="@color/improve_blue"
+                android:textSize="12sp" />
 
             <TextView
-                android:id="@id/tvHistoryLog"
+                android:id="@+id/tvHistoryLog"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_fitness_surface_secondary"
-                android:lineSpacingExtra="4dp"
-                android:padding="10dp"
-                android:text="No calisthenics workouts logged yet."
-                android:textColor="#F1F5F9"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp"
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- G. SECONDARY FUNCTIONALITY: DATA SOURCES, SENSORS & REPORTS (Compact Collapsible Section) -->
+        <!-- Data Sources & Permissions -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_fitness_surface"
+            android:background="@drawable/bg_card"
             android:orientation="vertical"
             android:padding="14dp">
 
@@ -1109,247 +622,89 @@
                 android:id="@+id/rowToggleDataSources"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/tvDataSourcesSummary"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Data Sources, Sensors &amp; Reports"
-                        android:textColor="#F1F5F9"
-                        android:textSize="13.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvDataSourcesSummary"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Focus &amp; Activity Report • Google Fit • Optional GPS"
-                        android:textColor="#8995A3"
-                        android:textSize="11sp" />
-                </LinearLayout>
+                    android:text="GPS &amp; Health Connect"
+                    android:textColor="@color/text_primary"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvDataSourcesChevron"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="More ▾"
-                    android:textColor="#27C7C9"
-                    android:textSize="11.5sp"
-                    android:textStyle="bold" />
+                    android:text="▼"
+                    android:textColor="@color/text_secondary" />
             </LinearLayout>
 
-            <!-- Collapsible Drawer for Secondary Controls -->
             <LinearLayout
                 android:id="@+id/llSecondaryDataSources"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginBottom="10dp"
-                    android:background="#26313D" />
-
-                <!-- 1. Focus & Activity Synergy Report -->
-                <LinearLayout
-                    android:id="@id/btnActivityReport"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_fitness_surface_secondary"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="12dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Focus &amp; Activity Synergy Report"
-                            android:textColor="#F1F5F9"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@id/tvSynergyPreview"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="Combined discipline and movement analytics"
-                            android:textColor="#8995A3"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Open ›"
-                        android:textColor="#16D99A"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- 2. Google Fit & Health Connect -->
-                <LinearLayout
-                    android:id="@id/cardHealthConnectSync"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_fitness_surface_secondary"
-                    android:orientation="vertical"
-                    android:padding="12dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@id/tvHealthConnectTitle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="Google Fit &amp; Health Connect"
-                            android:textColor="#F1F5F9"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@id/tvHealthConnectStatus"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Optional"
-                            android:textColor="#8995A3"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@id/tvHealthConnectSubtitle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:layout_marginBottom="8dp"
-                        android:text="Standalone hardware step sensor is active. Connect only to import external wearable steps."
-                        android:textColor="#8995A3"
-                        android:textSize="11sp" />
-
-                    <Button
-                        android:id="@id/btnConnectHealthConnect"
-                        android:layout_width="match_parent"
-                        android:layout_height="36dp"
-                        android:backgroundTint="#26313D"
-                        android:minHeight="36dp"
-                        android:text="Connect Google Fit (Optional)"
-                        android:textAllCaps="false"
-                        android:textColor="#F1F5F9"
-                        android:textSize="11.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- 3. Optional GPS Configuration -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="6dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Outdoor GPS Verification"
-                        android:textColor="#F1F5F9"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvOutdoorGpsPill"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/bg_fitness_pill"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingHorizontal="9dp"
-                        android:paddingVertical="4dp"
-                        android:text="GPS Off"
-                        android:textColor="#27C7C9"
-                        android:textSize="10.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
+                android:layout_marginTop="8dp"
+                android:orientation="vertical">
 
                 <TextView
-                    android:id="@id/tvGpsExplainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="6dp"
-                    android:text="Optional Outdoor GPS: Enable location only if you want satellite route verification for long outdoor walks."
-                    android:textColor="#8995A3"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
-
-                <Button
-                    android:id="@id/grantLocationForegroundButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="36dp"
-                    android:layout_marginBottom="6dp"
-                    android:backgroundTint="#26313D"
-                    android:minHeight="36dp"
-                    android:text="Allow Location for Outdoor GPS (Optional)"
-                    android:textAllCaps="false"
-                    android:textColor="#F1F5F9"
-                    android:textSize="11.5sp"
-                    android:visibility="gone" />
-
-                <Button
-                    android:id="@id/grantLocationBackgroundButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="36dp"
-                    android:layout_marginBottom="6dp"
-                    android:backgroundTint="#26313D"
-                    android:minHeight="36dp"
-                    android:text="Allow Background Location for Long Walks"
-                    android:textAllCaps="false"
-                    android:textColor="#F1F5F9"
-                    android:textSize="11.5sp"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@id/tvOpenLocationSettings"
+                    android:id="@+id/tvOutdoorGpsPill"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingVertical="4dp"
-                    android:text="Open App Location Settings ›"
-                    android:textColor="#27C7C9"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvGpsExplainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/grantLocationForegroundButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Grant Foreground Location" />
+
+                <Button
+                    android:id="@+id/grantLocationBackgroundButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Grant Background Location" />
+
+                <TextView
+                    android:id="@+id/tvOpenLocationSettings"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingVertical="6dp"
+                    android:text="Open Location Settings"
+                    android:textColor="@color/improve_blue"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:id="@+id/cardHealthConnectSync"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvHealthConnectStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnConnectHealthConnect"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Connect Health Connect" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
-
     </LinearLayout>
 </ScrollView>

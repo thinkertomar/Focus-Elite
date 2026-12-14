@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.service.quicksettings.TileService
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -199,17 +198,20 @@ object PaymentSafeModeManager {
 
     fun getStatusBadgeText(context: Context): String {
         return when {
-            isActive(context) -> "💳 Pay Safe Active · Accessibility paused for payment"
+            isActive(context) -> "💳 Auto-Yield Active · Accessibility paused for payment"
             hasWriteSecureSettingsPermission(context) -> "⚡ Zero-Touch Auto-Resume Active (WRITE_SECURE_SETTINGS)"
             PorterBridge.isEnhancedModeActive() -> "⚡ Zero-Touch Auto-Resume Active (Shizuku/Porter)"
-            isAutoYieldEnabled(context) -> "🛡️ Auto-Pause Active · 1-Tap Resume after payment"
-            else -> "Paused (Manual Mode)"
+            isAutoYieldEnabled(context) -> "🛡️ Automatic Payment Auto-Yield Active"
+            else -> "Payment Auto-Yield Paused"
         }
     }
 
     /**
-     * Immediately pauses Focus Elite's AccessibilityService so banking/UPI apps (BHIM, YONO, etc.)
-     * pass their Accessibility check without showing a blocking Security Alert.
+     * Automatically pauses Focus Elite's AccessibilityService when a verified banking/UPI app
+     * (BHIM, YONO, etc.) opens so it passes its Accessibility check without a Security Alert.
+     *
+     * Security Hardening: Manual triggers are disabled. Only automatic detection of a recognized
+     * payment/banking package may enter Payment Safe Mode.
      */
     fun enterPaymentSafeMode(
         context: Context,
@@ -217,19 +219,26 @@ object PaymentSafeModeManager {
         autoTriggered: Boolean = false
     ) {
         val appCtx = context.applicationContext
+        if (!autoTriggered || !isAutoYieldEnabled(appCtx)) {
+            return
+        }
+        val pkg = triggeringPackage?.trim().orEmpty()
+        if (pkg.isEmpty() || !isPaymentOrBankingPackage(appCtx, pkg)) {
+            return
+        }
+
         val now = System.currentTimeMillis()
-        val seenInPayment = !triggeringPackage.isNullOrBlank() && isPaymentOrBankingPackage(appCtx, triggeringPackage)
 
         prefs(appCtx).edit()
             .putBoolean(KEY_ACTIVE, true)
             .putLong(KEY_STARTED_AT_MS, now)
-            .putString(KEY_TRIGGER_PKG, triggeringPackage ?: "")
-            .putBoolean(KEY_SEEN_IN_PAYMENT_APP, seenInPayment)
+            .putString(KEY_TRIGGER_PKG, pkg)
+            .putBoolean(KEY_SEEN_IN_PAYMENT_APP, true)
             .putLong(KEY_LEFT_PAYMENT_SINCE_MS, 0L)
             .apply()
 
-        // Ensure SettingsTamperGuard never blocks Accessibility Settings during/after payment
-        SettingsTamperGuard.grantPermissionSetupGrace(appCtx, MAX_PAY_SAFE_DURATION_MS)
+        // Narrow grace strictly to re-enabling Accessibility (never Force Stop, Uninstall, Clear Data, or Date & Time)
+        SettingsTamperGuard.grantAccessibilityResumeOnlyGrace(appCtx, MAX_PAY_SAFE_DURATION_MS)
 
         // Cancel any stale resume notification
         cancelResumeNotification(appCtx)
@@ -258,21 +267,12 @@ object PaymentSafeModeManager {
             FocusForegroundMonitorService.start(appCtx)
         } catch (_: Throwable) {}
 
-        requestTileRefresh(appCtx)
         SmartNotificationManager.refreshNow(appCtx)
 
-        // If auto-triggered as BHIM/bank app opened (meaning Accessibility was ON for a split second
-        // during the app's onCreate check), post a 1-tap "Reopen [App]" notification so user never
-        // needs to visit Android Settings — Accessibility is ALREADY OFF!
-        if (autoTriggered && !triggeringPackage.isNullOrBlank()) {
-            postReopenPaymentAppNotification(appCtx, triggeringPackage)
-        }
+        // Post a 1-tap "Reopen [App]" notification so user never needs to visit Android Settings
+        postReopenPaymentAppNotification(appCtx, pkg)
 
-        val toastMsg = if (autoTriggered) {
-            "💳 Pay Safe ON — Accessibility auto-disabled! Close alert & reopen app (no Settings needed)."
-        } else {
-            "💳 Pay Safe Mode ON — Open BHIM / Bank app now. Shield resumes when you finish."
-        }
+        val toastMsg = "💳 Payment Auto-Yield ON — Accessibility paused for payment. Shield resumes when you exit."
         Handler(Looper.getMainLooper()).post {
             try {
                 Toast.makeText(appCtx, toastMsg, Toast.LENGTH_LONG).show()
@@ -392,8 +392,8 @@ object PaymentSafeModeManager {
             return true
         }
 
-        // Tier 2: Standard Android 1-Tap Resume Notification (with Tamper Guard grace unlocked)
-        SettingsTamperGuard.grantPermissionSetupGrace(appCtx, 180_000L)
+        // Tier 2: Standard Android 1-Tap Resume Notification (narrowly scoped to Accessibility resume only)
+        SettingsTamperGuard.grantAccessibilityResumeOnlyGrace(appCtx, 120_000L)
         postResumeShieldNotification(appCtx)
         return false
     }
@@ -406,8 +406,9 @@ object PaymentSafeModeManager {
             .putBoolean(KEY_SEEN_IN_PAYMENT_APP, false)
             .putLong(KEY_LEFT_PAYMENT_SINCE_MS, 0L)
             .apply()
+        // Immediately revoke any leftover permission/payment grace window so no tamper bypass remains
+        SettingsTamperGuard.revokePermissionSetupGrace(appCtx)
         cancelReopenNotification(appCtx)
-        requestTileRefresh(appCtx)
         SmartNotificationManager.refreshNow(appCtx)
     }
 
@@ -546,14 +547,7 @@ object PaymentSafeModeManager {
         } catch (_: Throwable) {}
     }
 
-    fun requestTileRefresh(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            try {
-                TileService.requestListeningState(
-                    context.applicationContext,
-                    ComponentName(context.applicationContext, PaymentSafeTileService::class.java)
-                )
-            } catch (_: Throwable) {}
-        }
+    fun requestTileRefresh(@Suppress("UNUSED_PARAMETER") context: Context) {
+        // Quick Settings manual Pay Safe tile removed for anti-tamper hardening.
     }
 }

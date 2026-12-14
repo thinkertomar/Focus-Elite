@@ -30,9 +30,15 @@ object FocusLayerManager {
     private const val KEY_STRICT_LOCK_ENABLED = "focus_strict_lock_enabled"
     private const val KEY_ADAPTIVE_CALENDAR_SYNC = "focus_adaptive_calendar_sync"
     private const val KEY_ADAPTIVE_BREAK_UNTIL_MS = "focus_adaptive_break_until_ms"
+    private const val KEY_ADAPTIVE_BREAK_DATE = "focus_adaptive_break_date"
+    private const val KEY_ADAPTIVE_BREAK_COUNT = "focus_adaptive_break_count"
+    private const val KEY_ADAPTIVE_BREAK_LAST_END_MS = "focus_adaptive_break_last_end_ms"
     private const val KEY_HOLIDAY_FIRST_SEEN_PREFIX = "holiday_first_seen_"
     private const val OVERRIDE_KEY = "FOCUS_MANUAL_OVERRIDE"
 
+    const val MAX_ADAPTIVE_BREAKS_PER_DAY = 2
+    const val ADAPTIVE_BREAK_COOLDOWN_MINUTES = 45
+    private const val ADAPTIVE_BREAK_COOLDOWN_MS = ADAPTIVE_BREAK_COOLDOWN_MINUTES * 60_000L
     private const val TWENTY_FOUR_HOURS_MS = 24L * 60L * 60L * 1000L
 
     private val HOLIDAY_EVENT_KEYWORDS = listOf(
@@ -250,13 +256,79 @@ object FocusLayerManager {
     // USER-ADAPTIVE BREAK & 24-HOUR ADVANCE CALENDAR HOLIDAY VALIDATION
     // =========================================================================
 
-    fun grantAdaptiveBreak(context: Context, minutes: Int = 15) {
-        val until = verifiedNowMs(context) + (minutes * 60_000L)
-        prefs(context).edit().putLong(KEY_ADAPTIVE_BREAK_UNTIL_MS, until).apply()
+    fun getAdaptiveBreaksUsedToday(context: Context): Int {
+        val p = prefs(context)
+        val today = todayKey(context)
+        return if (p.getString(KEY_ADAPTIVE_BREAK_DATE, null) == today) {
+            p.getInt(KEY_ADAPTIVE_BREAK_COUNT, 0).coerceAtLeast(0)
+        } else {
+            0
+        }
+    }
+
+    fun getAdaptiveBreakCooldownRemainingMinutes(context: Context): Int {
+        val now = verifiedNowMs(context)
+        val lastEndMs = prefs(context).getLong(KEY_ADAPTIVE_BREAK_LAST_END_MS, 0L)
+        if (lastEndMs <= 0L || now < lastEndMs) return 0
+        val elapsedSinceLastEnd = now - lastEndMs
+        val remainingMs = ADAPTIVE_BREAK_COOLDOWN_MS - elapsedSinceLastEnd
+        return if (remainingMs > 0L) ((remainingMs + 59_999L) / 60_000L).toInt() else 0
+    }
+
+    /**
+     * Checks whether a new Adaptive Break can be granted today.
+     * Enforces: max [MAX_ADAPTIVE_BREAKS_PER_DAY] per calendar day and [ADAPTIVE_BREAK_COOLDOWN_MINUTES]m cooldown.
+     * Returns (allowed, denialReason).
+     */
+    fun canGrantAdaptiveBreak(context: Context): Pair<Boolean, String?> {
+        if (isAdaptiveBreakActive(context)) {
+            return false to "An adaptive break is already active (${getAdaptiveBreakRemainingMinutes(context)}m remaining)."
+        }
+        val usedToday = getAdaptiveBreaksUsedToday(context)
+        if (usedToday >= MAX_ADAPTIVE_BREAKS_PER_DAY) {
+            return false to "Daily adaptive break quota exhausted ($usedToday/$MAX_ADAPTIVE_BREAKS_PER_DAY used today). Resets at midnight."
+        }
+        val cooldownRem = getAdaptiveBreakCooldownRemainingMinutes(context)
+        if (cooldownRem > 0) {
+            return false to "Adaptive break cooldown active. Wait ${cooldownRem}m before requesting another break."
+        }
+        return true to null
+    }
+
+    fun grantAdaptiveBreak(context: Context, minutes: Int = 15): Boolean {
+        val (allowed, reason) = canGrantAdaptiveBreak(context)
+        if (!allowed) {
+            Handler(Looper.getMainLooper()).post {
+                try {
+                    Toast.makeText(
+                        context.applicationContext,
+                        "🛡️ ${reason ?: "Adaptive break unavailable right now."}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } catch (_: Throwable) {}
+            }
+            return false
+        }
+        val clampedMins = minutes.coerceIn(1, 15)
+        val now = verifiedNowMs(context)
+        val until = now + (clampedMins * 60_000L)
+        val today = todayKey(context)
+        val newCount = getAdaptiveBreaksUsedToday(context) + 1
+        prefs(context).edit()
+            .putLong(KEY_ADAPTIVE_BREAK_UNTIL_MS, until)
+            .putString(KEY_ADAPTIVE_BREAK_DATE, today)
+            .putInt(KEY_ADAPTIVE_BREAK_COUNT, newCount)
+            .putLong(KEY_ADAPTIVE_BREAK_LAST_END_MS, until)
+            .apply()
+        return true
     }
 
     fun cancelAdaptiveBreak(context: Context) {
-        prefs(context).edit().putLong(KEY_ADAPTIVE_BREAK_UNTIL_MS, 0L).apply()
+        val now = verifiedNowMs(context)
+        prefs(context).edit()
+            .putLong(KEY_ADAPTIVE_BREAK_UNTIL_MS, 0L)
+            .putLong(KEY_ADAPTIVE_BREAK_LAST_END_MS, now)
+            .apply()
     }
 
     fun getAdaptiveBreakRemainingMinutes(context: Context): Int {

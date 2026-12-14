@@ -51,20 +51,28 @@ object SettingsTamperGuard {
 
     private val SETTINGS_PACKAGES = setOf(
         "com.android.settings",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
         "com.miui.securitycenter",
         "com.samsung.android.lool",
         "com.coloros.safecenter",
         "com.vivo.permissionmanager",
         "com.huawei.systemmanager",
         "com.google.android.packageinstaller",
-        "com.android.packageinstaller"
+        "com.android.packageinstaller",
+        "com.transsion.phonemaster",
+        "com.transsion.settings",
+        "com.transsion.hilauncher",
+        "com.transsion.XOSLauncher"
     )
 
     fun isSettingsOrInstallerPackage(packageName: String): Boolean {
         if (packageName.isBlank()) return false
         return SETTINGS_PACKAGES.contains(packageName) ||
             packageName.endsWith(".settings") ||
-            packageName.contains("packageinstaller")
+            packageName.contains("packageinstaller") ||
+            packageName.contains("permissioncontroller") ||
+            packageName.contains("phonemaster")
     }
 
     private fun prefs(context: Context) =
@@ -185,29 +193,70 @@ object SettingsTamperGuard {
     }
 
     private const val KEY_PERMISSION_SETUP_GRACE_UNTIL_ELAPSED = "permission_setup_grace_until_elapsed"
+    private const val KEY_A11Y_RESUME_ONLY_GRACE_UNTIL_ELAPSED = "a11y_resume_only_grace_until_elapsed"
     private const val KEY_ACCESSIBILITY_CONNECTED_AT_ELAPSED = "accessibility_connected_at_elapsed"
 
+    fun isFocusLockEnforcedNow(context: Context): Boolean {
+        return FocusLayerManager.isLockedUntilCalendarHoliday(context) ||
+            FocusLayerManager.isActiveNow(context) ||
+            isDeepFocusSessionRunning()
+    }
+
     /**
-     * Grants a temporary grace window (default 3 minutes) when the user explicitly launches
-     * an Android Settings screen from inside Focus Elite to grant Usage Access, Overlay,
-     * Battery Optimization, Device Admin, or Accessibility permissions.
+     * Grants a temporary grace window when the user explicitly launches an Android Settings screen
+     * from inside Focus Elite during initial setup.
+     *
+     * Security Hardening: Once all core setup permissions are already granted AND Fortress Lock /
+     * a Focus Window is active, free blanket setup grace is DENIED unless [verifiedByFriction] is true.
      */
-    fun grantPermissionSetupGrace(context: Context, durationMs: Long = 180_000L) {
-        val until = SystemClock.elapsedRealtime() + durationMs
+    fun grantPermissionSetupGrace(
+        context: Context,
+        durationMs: Long = 180_000L,
+        verifiedByFriction: Boolean = false
+    ): Boolean {
+        if (!verifiedByFriction && areAllCoreSetupPermissionsGranted(context) && isFocusLockEnforcedNow(context)) {
+            return false
+        }
+        val cappedDuration = if (verifiedByFriction) durationMs.coerceAtMost(90_000L) else durationMs.coerceAtMost(180_000L)
+        val until = SystemClock.elapsedRealtime() + cappedDuration
         prefs(context).edit()
             .putLong(KEY_PERMISSION_SETUP_GRACE_UNTIL_ELAPSED, until)
+            .apply()
+        return true
+    }
+
+    /**
+     * Grants a narrowly-scoped grace window STRICTLY for re-enabling Focus Elite's Accessibility
+     * Service after Payment Auto-Yield. It NEVER exempts Force Stop, Uninstall, Clear Data,
+     * Device Admin, Usage Access, Notification Listener, Battery Optimization, or Date & Time.
+     */
+    fun grantAccessibilityResumeOnlyGrace(context: Context, durationMs: Long = 120_000L) {
+        val until = SystemClock.elapsedRealtime() + durationMs.coerceAtMost(600_000L)
+        prefs(context).edit()
+            .putLong(KEY_A11Y_RESUME_ONLY_GRACE_UNTIL_ELAPSED, until)
+            .apply()
+    }
+
+    /**
+     * Immediately revokes all active SettingsTamperGuard setup and payment resume grace windows.
+     */
+    fun revokePermissionSetupGrace(context: Context) {
+        prefs(context).edit()
+            .putLong(KEY_PERMISSION_SETUP_GRACE_UNTIL_ELAPSED, 0L)
+            .putLong(KEY_A11Y_RESUME_ONLY_GRACE_UNTIL_ELAPSED, 0L)
             .apply()
     }
 
     /**
      * Called from BlockerAccessibilityService.onServiceConnected() so that right after the user
-     * toggles Accessibility ON inside Android Settings, they have 60 seconds to calmly exit
-     * Android Settings without triggering a false-positive Settings Tamper popup.
+     * toggles Accessibility ON inside Android Settings, they have 20 seconds to calmly exit
+     * the Accessibility screen without triggering a false-positive Settings Tamper popup.
      */
     fun recordAccessibilityJustConnected(context: Context) {
         val nowElapsed = SystemClock.elapsedRealtime()
         prefs(context).edit()
             .putLong(KEY_ACCESSIBILITY_CONNECTED_AT_ELAPSED, nowElapsed)
+            .putLong(KEY_A11Y_RESUME_ONLY_GRACE_UNTIL_ELAPSED, 0L)
             .apply()
     }
 
@@ -215,13 +264,17 @@ object SettingsTamperGuard {
         val p = prefs(context)
         val nowElapsed = SystemClock.elapsedRealtime()
         val graceUntil = p.getLong(KEY_PERMISSION_SETUP_GRACE_UNTIL_ELAPSED, 0L)
-        if (graceUntil > nowElapsed) return true
+        return graceUntil > nowElapsed
+    }
+
+    fun isInAccessibilityResumeOnlyGrace(context: Context): Boolean {
+        val p = prefs(context)
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val resumeUntil = p.getLong(KEY_A11Y_RESUME_ONLY_GRACE_UNTIL_ELAPSED, 0L)
+        if (resumeUntil > nowElapsed) return true
 
         val connectedAt = p.getLong(KEY_ACCESSIBILITY_CONNECTED_AT_ELAPSED, 0L)
-        if (connectedAt > 0L && nowElapsed >= connectedAt && (nowElapsed - connectedAt) < 60_000L) {
-            return true
-        }
-        return false
+        return connectedAt > 0L && nowElapsed >= connectedAt && (nowElapsed - connectedAt) < 20_000L
     }
 
     fun hasUsageStatsPermission(context: Context): Boolean {
@@ -242,6 +295,15 @@ object SettingsTamperGuard {
                 )
             }
             mode == android.app.AppOpsManager.MODE_ALLOWED
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            pm?.isIgnoringBatteryOptimizations(context.packageName) == true
         } catch (_: Throwable) {
             false
         }
@@ -277,22 +339,17 @@ object SettingsTamperGuard {
     ): Boolean {
         if (!isSettingsOrInstallerPackage(activePkg)) return false
 
-        // CRITICAL FIX: Never block Android Settings while the user is in the Permission Setup Grace
-        // Window (e.g., right after tapping Enable Accessibility / Admin / Usage, or within 60s of
-        // turning Accessibility ON), or before all core setup permissions have been granted!
+        // Blanket setup grace only applies during initial setup (before all core permissions are active)
+        // or after explicit CognitiveFrictionGate verification.
         if (isInPermissionSetupGrace(service) || !areAllCoreSetupPermissionsGranted(service)) {
             return false
         }
 
-        val isFocusLocked = FocusLayerManager.isLockedUntilCalendarHoliday(service) ||
-            FocusLayerManager.isActiveNow(service) ||
-            isDeepFocusSessionRunning()
-
-        if (!isFocusLocked) return false
+        if (!isFocusLockEnforcedNow(service)) return false
 
         val root = rootNode ?: return false
-        val collectedTexts = ArrayList<String>(64)
-        collectWindowTexts(root, collectedTexts, maxNodes = 140)
+        val collectedTexts = ArrayList<String>(80)
+        collectWindowTexts(root, collectedTexts, maxNodes = 160)
         if (collectedTexts.isEmpty()) return false
 
         val combined = collectedTexts.joinToString(" | ").lowercase()
@@ -303,39 +360,78 @@ object SettingsTamperGuard {
             combined.contains("com.focusguardpro") ||
             combined.contains(service.packageName.lowercase())
 
-        // 1. Package Uninstaller or App Info (Force Stop / Uninstall / Clear Data) specifically for Focus Elite
+        val allowA11yResumeOnly = isInAccessibilityResumeOnlyGrace(service)
+
+        // 1. Package Uninstaller / App Info (Force Stop / Uninstall / Clear Storage / Clear Data) for Focus Elite
+        // NEVER exempted by payment auto-yield grace!
         val isAppInfoOrUninstallTamper = mentionsOurApp && (
-            (combined.contains("force stop") && (combined.contains("uninstall") || combined.contains("storage") || combined.contains("permissions"))) ||
+            combined.contains("force stop") ||
                 combined.contains("do you want to uninstall") ||
+                combined.contains("uninstall this app") ||
                 combined.contains("clear all data") ||
-                activePkg.contains("packageinstaller")
+                combined.contains("clear storage") ||
+                combined.contains("clear data") ||
+                combined.contains("delete app data") ||
+                (combined.contains("uninstall") && (combined.contains("storage") || combined.contains("permissions") || combined.contains("open") || combined.contains("disable") || combined.contains("app info"))) ||
+                activePkg.contains("packageinstaller") ||
+                (activePkg.contains("phonemaster") && (combined.contains("uninstall") || combined.contains("freeze") || combined.contains("clean") || combined.contains("stop") || combined.contains("background")))
             )
 
         // 2. Accessibility Service revocation attempt specifically on Focus Elite's detail/toggle screen
-        val isAccessibilityTamper = isAccessibilityAlreadyEnabled(service) &&
+        // Only exempted while narrowly scoped accessibility-resume-only grace is active
+        val isAccessibilityTamper = !allowA11yResumeOnly &&
+            isAccessibilityAlreadyEnabled(service) &&
             mentionsOurApp &&
             (combined.contains("use focus elite") ||
                 combined.contains("stop focus elite") ||
                 combined.contains("turn off focus elite") ||
-                (combined.contains("focus elite") &&
-                    combined.contains("shortcut") &&
-                    !combined.contains("downloaded apps") &&
-                    !combined.contains("installed services") &&
-                    !combined.contains("more downloaded services")))
+                combined.contains("accessibility") && (combined.contains("shortcut") || combined.contains("full control") || combined.contains("stop")) &&
+                !combined.contains("downloaded apps") &&
+                !combined.contains("installed services") &&
+                !combined.contains("more downloaded services"))
 
         // 3. Device Admin deactivation attempt (only block if Device Admin is ALREADY active)
         val isDeviceAdminTamper = isDeviceAdminAlreadyActive(service) &&
             mentionsOurApp &&
             (combined.contains("deactivate this device admin") ||
                 combined.contains("remove active admin") ||
-                (combined.contains("device admin") && combined.contains("deactivate")))
+                (combined.contains("device admin") && (combined.contains("deactivate") || combined.contains("uninstall") || combined.contains("disable"))))
 
-        // 4. Date & Time configuration screen (only when inside the actual Date & Time sub-screen, never on parent Settings menu)
+        // 4. Usage Access revocation attempt
+        val isUsageAccessTamper = hasUsageStatsPermission(service) &&
+            mentionsOurApp &&
+            (combined.contains("usage access") ||
+                combined.contains("permit usage access") ||
+                combined.contains("usage data access") ||
+                combined.contains("allow usage tracking"))
+
+        // 5. Notification Listener revocation attempt
+        val isNotificationListenerTamper = FocusNotificationMuteService.isNotificationListenerEnabled(service) &&
+            mentionsOurApp &&
+            (combined.contains("notification access") ||
+                combined.contains("device & app notifications") ||
+                combined.contains("notification listener") ||
+                combined.contains("allow notification access") ||
+                combined.contains("read notifications"))
+
+        // 6. Battery Optimization restriction / background kill attempt
+        val isBatteryOptTamper = isIgnoringBatteryOptimizations(service) &&
+            mentionsOurApp &&
+            (combined.contains("battery optimization") ||
+                combined.contains("battery usage") ||
+                combined.contains("background restriction") ||
+                combined.contains("allow background usage") ||
+                combined.contains("power marathon") ||
+                combined.contains("auto-start") ||
+                (combined.contains("battery") && (combined.contains("restricted") || combined.contains("optimized") || combined.contains("unrestricted") || combined.contains("don't optimize"))))
+
+        // 7. Date & Time configuration screen (NEVER exempted by payment auto-yield grace!)
         val isDateTimeTamper = (
             combined.contains("automatic date") ||
                 combined.contains("network-provided time") ||
                 combined.contains("use network-provided") ||
-                combined.contains("set time")
+                combined.contains("set time") ||
+                combined.contains("set time automatically")
             ) && (
             combined.contains("time zone") ||
                 combined.contains("24-hour format") ||
@@ -343,9 +439,12 @@ object SettingsTamperGuard {
             )
 
         val tamperReason = when {
-            isAppInfoOrUninstallTamper -> "Protected App Info / Force Stop / Uninstall"
+            isAppInfoOrUninstallTamper -> "Protected App Info / Force Stop / Uninstall / Clear Data"
             isAccessibilityTamper -> "Protected Accessibility Shield Settings"
             isDeviceAdminTamper -> "Protected Device Admin Lock"
+            isUsageAccessTamper -> "Protected Usage Access Sensor Settings"
+            isNotificationListenerTamper -> "Protected Notification Listener Settings"
+            isBatteryOptTamper -> "Protected Battery Optimization Settings"
             isDateTimeTamper -> "Protected Date & Time Clock Settings"
             else -> null
         } ?: return false
@@ -361,7 +460,7 @@ object SettingsTamperGuard {
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
 
-        logTamperAudit(service, "SETTINGS_TAMPER_BLOCKED: $tamperReason")
+        logTamperAudit(service, "SETTINGS_TAMPER_BLOCKED: $tamperReason (pkg=$activePkg)")
 
         // Launch PermissionTamperWarningActivity or show prominent Toast notice
         Handler(Looper.getMainLooper()).post {
@@ -411,7 +510,7 @@ object SettingsTamperGuard {
         }
     }
 
-    private fun isDeviceAdminAlreadyActive(context: Context): Boolean {
+    fun isDeviceAdminAlreadyActive(context: Context): Boolean {
         return try {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
             val admin = ComponentName(context, MyAdminReceiver::class.java)

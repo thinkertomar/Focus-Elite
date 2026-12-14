@@ -17,10 +17,12 @@ object BlockPolicyEngine {
 
     private const val PREFS_BROWSER_NON_STUDY = "FocusGuard_BrowserNonStudyTracker"
     private const val PREFS_UNBLOCKED_TODAY = "FocusGuard_UnblockedToday"
+    private const val PREFS_TEMP_PASS = "FocusGuard_TempAppPass_v1"
     private const val PREFS_BROWSER_ACCESS_WINDOW = "FocusGuard_BrowserAccessWindow_v1"
     private const val PREFS_SHARED_BROWSER_POOL = "FocusGuard_SharedBrowserPool_v1"
 
     const val DEFAULT_SHARED_BROWSER_LIMIT_MINUTES = 30
+    const val MAX_TEMP_PASS_MINUTES = 10
     const val ALL_BROWSERS_UNBLOCK_KEY = "ALL_BROWSERS_POOL"
 
     const val WINDOW_MODE_REST_OF_DAY = "REST_OF_DAY"
@@ -770,6 +772,48 @@ object BlockPolicyEngine {
     }
 
     /**
+     * Grants a short-lived temporary pass (max 10 minutes) for a specific app or browser pool
+     * during an active Fortress Lock / Focus Window instead of unblocking for the full day.
+     */
+    fun grantTemporaryPass(
+        context: Context,
+        target: String,
+        durationMinutes: Int = MAX_TEMP_PASS_MINUTES
+    ) {
+        val clampedMins = durationMinutes.coerceIn(1, MAX_TEMP_PASS_MINUTES)
+        val nowMs = FocusLayerManager.verifiedNowMs(context)
+        val untilMs = nowMs + (clampedMins * 60_000L)
+        context.applicationContext
+            .getSharedPreferences(PREFS_TEMP_PASS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("temp_pass_until_$target", untilMs)
+            .apply()
+    }
+
+    fun isTemporaryPassActive(
+        context: Context,
+        target: String,
+        nowMs: Long = FocusLayerManager.verifiedNowMs(context)
+    ): Boolean {
+        val untilMs = context.applicationContext
+            .getSharedPreferences(PREFS_TEMP_PASS, Context.MODE_PRIVATE)
+            .getLong("temp_pass_until_$target", 0L)
+        return untilMs > nowMs
+    }
+
+    fun getTemporaryPassRemainingMinutes(
+        context: Context,
+        target: String,
+        nowMs: Long = FocusLayerManager.verifiedNowMs(context)
+    ): Int {
+        val untilMs = context.applicationContext
+            .getSharedPreferences(PREFS_TEMP_PASS, Context.MODE_PRIVATE)
+            .getLong("temp_pass_until_$target", 0L)
+        val remMs = untilMs - nowMs
+        return if (remMs > 0L) ((remMs + 59_999L) / 60_000L).toInt() else 0
+    }
+
+    /**
      * Records active foreground time on a browser URL (ALWAYS active — during Focus Hours AND Free Time).
      * - Real domains are ALWAYS logged to [BrowserWebsiteTracker] for Today's Browsing & Usage Stats.
      * - Verified Study websites increment verified study time (`study_ms_*`) and NEVER consume the Focus browser pool.
@@ -1208,7 +1252,9 @@ object BlockPolicyEngine {
         if (isFastBypassActive(context, host) ||
             isFastBypassActive(context, browserPackage) ||
             isFastBypassActive(context, ALL_BROWSERS_UNBLOCK_KEY) ||
-            isFastEmergencyActive(context, browserPackage)
+            isFastEmergencyActive(context, browserPackage) ||
+            isTemporaryPassActive(context, browserPackage, nowMs) ||
+            isTemporaryPassActive(context, ALL_BROWSERS_UNBLOCK_KEY, nowMs)
         ) {
             return BlockDecision.Allowed
         }
@@ -1270,9 +1316,10 @@ object BlockPolicyEngine {
             return BlockDecision.Allowed
         }
 
-        // 3. Active emergency access or temporary bypass
+        // 3. Active emergency access, temporary pass, or temporary bypass
         if (isFastEmergencyActive(context, packageName) ||
-            isFastBypassActive(context, packageName)
+            isFastBypassActive(context, packageName) ||
+            isTemporaryPassActive(context, packageName, nowMs)
         ) {
             return BlockDecision.Allowed
         }
@@ -1351,7 +1398,9 @@ object BlockPolicyEngine {
             val nowMs = FocusLayerManager.verifiedNowMs(context)
             if (!isFocusHoursActiveForBrowsers(context, nowMs)) return false
             if (isUnblockedForToday(context, ALL_BROWSERS_UNBLOCK_KEY, nowMs) ||
-                isUnblockedForToday(context, packageName, nowMs)
+                isUnblockedForToday(context, packageName, nowMs) ||
+                isTemporaryPassActive(context, ALL_BROWSERS_UNBLOCK_KEY, nowMs) ||
+                isTemporaryPassActive(context, packageName, nowMs)
             ) return false
             val sharedLimit = getSharedBrowserLimitMinutes(context)
             val sharedUsed = getSharedFocusBrowserNonStudyMinutesToday(context, nowMs)

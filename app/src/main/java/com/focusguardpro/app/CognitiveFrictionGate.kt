@@ -11,6 +11,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.ActionMode
 import android.view.Gravity
@@ -42,8 +43,12 @@ import kotlin.random.Random
  */
 object CognitiveFrictionGate {
 
-    private const val TARGET_STEPS = 25
-    private const val TARGET_SQUATS = 10
+    private const val PREFS_NAME = "cognitive_friction_escalation_prefs"
+    private const val KEY_ATTEMPT_DATE = "attempt_date"
+    private const val KEY_ATTEMPT_COUNT = "attempt_count"
+
+    private const val BASE_TARGET_STEPS = 40
+    private const val BASE_TARGET_SQUATS = 15
 
     private val COMMITMENT_PHRASES = listOf(
         "I trade discipline for temporary comfort right now",
@@ -57,6 +62,35 @@ object CognitiveFrictionGate {
         STEPS, SQUATS
     }
 
+    private fun getTodayBypassAttemptCount(context: Context): Int {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val today = FocusLayerManager.todayKey(context)
+        val savedDate = prefs.getString(KEY_ATTEMPT_DATE, null)
+        return if (savedDate == today) prefs.getInt(KEY_ATTEMPT_COUNT, 0).coerceAtLeast(0) else 0
+    }
+
+    private fun incrementTodayBypassAttemptCount(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val today = FocusLayerManager.todayKey(context)
+        val current = getTodayBypassAttemptCount(context)
+        prefs.edit()
+            .putString(KEY_ATTEMPT_DATE, today)
+            .putInt(KEY_ATTEMPT_COUNT, current + 1)
+            .apply()
+    }
+
+    fun getCurrentStepTarget(context: Context): Int {
+        val priorAttempts = getTodayBypassAttemptCount(context)
+        val multiplier = 1.0 + (0.5 * priorAttempts)
+        return (BASE_TARGET_STEPS * multiplier).roundToInt().coerceAtLeast(BASE_TARGET_STEPS)
+    }
+
+    fun getCurrentSquatTarget(context: Context): Int {
+        val priorAttempts = getTodayBypassAttemptCount(context)
+        val multiplier = 1.0 + (0.5 * priorAttempts)
+        return (BASE_TARGET_SQUATS * multiplier).roundToInt().coerceAtLeast(BASE_TARGET_SQUATS)
+    }
+
     fun show(
         context: Context,
         title: String = "Fortress Proof-of-Effort Gate",
@@ -66,10 +100,15 @@ object CognitiveFrictionGate {
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.setCancelable(true)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
 
         val density = context.resources.displayMetrics.density
         fun dp(v: Float) = (v * density).roundToInt()
+
+        val priorAttemptsToday = getTodayBypassAttemptCount(context)
+        val targetSteps = getCurrentStepTarget(context)
+        val targetSquats = getCurrentSquatTarget(context)
 
         val targetPhrase = COMMITMENT_PHRASES[Random.nextInt(COMMITMENT_PHRASES.size)]
         var currentMode = EffortMode.STEPS
@@ -149,14 +188,18 @@ object CognitiveFrictionGate {
         }
 
         val stage1Header = TextView(context).apply {
-            text = "STAGE 1 OF 2 • PHYSICAL PROOF-OF-EFFORT"
+            text = if (priorAttemptsToday > 0) {
+                "STAGE 1 OF 2 • ESCALATED EFFORT (+${priorAttemptsToday * 50}% REPEAT TODAY)"
+            } else {
+                "STAGE 1 OF 2 • PHYSICAL PROOF-OF-EFFORT"
+            }
             textSize = 11f
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(if (priorAttemptsToday > 0) Color.parseColor("#F59E0B") else Color.parseColor("#38BDF8"))
             typeface = Typeface.DEFAULT_BOLD
         }
         stage1Card.addView(stage1Header)
 
-        // Mode Switcher Row: [Walk 25 Steps] vs [Do 10 Squats]
+        // Mode Switcher Row: [Walk Steps] vs [Do Squats]
         val modeRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -178,7 +221,7 @@ object CognitiveFrictionGate {
         lateinit var btnBypass: Button
 
         fun targetForMode(mode: EffortMode): Int =
-            if (mode == EffortMode.STEPS) TARGET_STEPS else TARGET_SQUATS
+            if (mode == EffortMode.STEPS) targetSteps else targetSquats
 
         fun updateModeTabsVisual() {
             val stepsSelected = currentMode == EffortMode.STEPS
@@ -268,7 +311,7 @@ object CognitiveFrictionGate {
         }
 
         btnModeSteps = TextView(context).apply {
-            text = "🚶 Walk $TARGET_STEPS Steps"
+            text = "🚶 Walk $targetSteps Steps"
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -287,7 +330,7 @@ object CognitiveFrictionGate {
         }
 
         btnModeSquats = TextView(context).apply {
-            text = "🏋️ Do $TARGET_SQUATS Squats"
+            text = "🏋️ Do $targetSquats Squats"
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -308,7 +351,7 @@ object CognitiveFrictionGate {
         stage1Card.addView(modeRow)
 
         repCounterText = TextView(context).apply {
-            text = "0 / $TARGET_STEPS Steps Walked (0%)"
+            text = "0 / $targetSteps Steps Walked (0%)"
             textSize = 15f
             setTextColor(Color.WHITE)
             typeface = Typeface.MONOSPACE
@@ -336,55 +379,52 @@ object CognitiveFrictionGate {
         }
         stage1Card.addView(sensorHintText)
 
-        // Cadence-verified manual step pulse button ONLY if device has no hardware accelerometer/step sensor
+        // Cadence-verified manual step pulse button ONLY as a last-resort fallback if NO hardware
+        // accelerometer or step detector sensor exists at all on the device.
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val stepDetectorSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
 
-        var lastCadenceTapMs = 0L
-        val cadencePulseBtn = Button(context).apply {
-            text = "⚡ Hardware Cadence Pulse (Tap in 1-Second Rhythm)"
-            textSize = 11f
-            isAllCaps = false
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(Color.parseColor("#E2E8F0"))
-            minHeight = dp(38f)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8f).toFloat()
-                setColor(Color.parseColor("#1E293B"))
-                setStroke(dp(1f), Color.parseColor("#38BDF8"))
-            }
-            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8f) }
-            // Visible as a secondary rhythmic cadence verifier when walking in place or on stationary setups
-            setOnClickListener {
-                if (isPhysicalComplete) return@setOnClickListener
-                val now = System.currentTimeMillis()
-                val delta = now - lastCadenceTapMs
-                // Enforce strict 650ms - 2200ms human cadence rhythm (rejects fast spamming!)
-                if (lastCadenceTapMs != 0L && delta < 650L) {
-                    Toast.makeText(
-                        context,
-                        "⚠️ Too fast! Maintain a steady 1-second physical cadence rhythm.",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    return@setOnClickListener
+        if (accelSensor == null && stepDetectorSensor == null) {
+            var lastCadenceTapMs = 0L
+            val cadencePulseBtn = Button(context).apply {
+                text = "⚡ Fallback Cadence Pulse (No Motion Sensor Detected)"
+                textSize = 11f
+                isAllCaps = false
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(Color.parseColor("#E2E8F0"))
+                minHeight = dp(38f)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8f).toFloat()
+                    setColor(Color.parseColor("#1E293B"))
+                    setStroke(dp(1f), Color.parseColor("#38BDF8"))
                 }
-                lastCadenceTapMs = now
-                currentCount++
-                if (currentMode == EffortMode.STEPS) {
-                    try {
-                        StepPrefs.setDailySteps(context, StepPrefs.getDailySteps(context) + 1)
-                    } catch (_: Throwable) {}
+                setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8f) }
+                setOnClickListener {
+                    if (isPhysicalComplete) return@setOnClickListener
+                    val now = System.currentTimeMillis()
+                    val delta = now - lastCadenceTapMs
+                    // Enforce strict human cadence rhythm (rejects fast spamming)
+                    if (lastCadenceTapMs != 0L && delta < 850L) {
+                        Toast.makeText(
+                            context,
+                            "⚠️ Too fast! Maintain a steady 1-second physical cadence rhythm.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@setOnClickListener
+                    }
+                    lastCadenceTapMs = now
+                    currentCount++
+                    updateAllGateVisuals()
                 }
-                updateAllGateVisuals()
             }
+            stage1Card.addView(cadencePulseBtn)
         }
-        stage1Card.addView(cadencePulseBtn)
 
         root.addView(stage1Card)
 
@@ -445,6 +485,9 @@ object CognitiveFrictionGate {
             setTextColor(Color.WHITE)
             textSize = 12.5f
             isEnabled = false
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
             customSelectionActionModeCallback = disablePasteCallback
             customInsertionActionModeCallback = disablePasteCallback
@@ -490,7 +533,7 @@ object CognitiveFrictionGate {
         }
 
         btnBypass = Button(context).apply {
-            text = "🔒 Complete $TARGET_STEPS More Steps"
+            text = "🔒 Complete $targetSteps More Steps"
             textSize = 12f
             isAllCaps = false
             isEnabled = true
@@ -513,6 +556,7 @@ object CognitiveFrictionGate {
             val typed = stage2Input.text?.toString()?.trim() ?: ""
             val hasExactPhrase = typed.equals(targetPhrase, ignoreCase = true)
             if (isPhysicalComplete && hasExactPhrase) {
+                incrementTodayBypassAttemptCount(context)
                 try {
                     FocusGuardApp.ensureRoomMainThreadQueries(context)
                     AppDatabase.getDatabase(context).systemDao().insertAuditRecord(
@@ -520,7 +564,7 @@ object CognitiveFrictionGate {
                             id = 0,
                             eventType = "PROOF_OF_EFFORT_UNLOCK",
                             timestamp = System.currentTimeMillis(),
-                            details = "Mode=${currentMode.name} Reps=$currentCount Title=$title",
+                            details = "Mode=${currentMode.name} Reps=$currentCount Attempt=${priorAttemptsToday + 1} Title=$title",
                             durationMillis = 0L
                         )
                     )
@@ -551,12 +595,12 @@ object CognitiveFrictionGate {
         stage2Input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                // Reject sudden multi-character paste injections (> 4 chars at once)
-                if (count - before > 4) {
+                // Reject any multi-character paste or keyboard autocomplete insertion (> 1 char at once)
+                if (count - before > 1) {
                     stage2Input.setText("")
                     Toast.makeText(
                         context,
-                        "🛡️ Anti-Paste Guard: Please type the commitment phrase character by character.",
+                        "🛡️ Anti-Paste Guard: Type one character at a time (paste & autocomplete blocked).",
                         Toast.LENGTH_SHORT
                     ).show()
                     return
@@ -587,9 +631,11 @@ object CognitiveFrictionGate {
                             if (now - lastStepTimeMs >= 260L) {
                                 lastStepTimeMs = now
                                 currentCount++
-                                try {
-                                    StepPrefs.setDailySteps(context, StepPrefs.getDailySteps(context) + 1)
-                                } catch (_: Throwable) {}
+                                if (!WatchdogService.isStepSensorListening) {
+                                    try {
+                                        StepPrefs.setDailySteps(context, StepPrefs.getDailySteps(context) + 1)
+                                    } catch (_: Throwable) {}
+                                }
                                 updateAllGateVisuals()
                             }
                         }
@@ -612,9 +658,11 @@ object CognitiveFrictionGate {
                                 if (now - lastStepTimeMs in 280..1800 || lastStepTimeMs == 0L) {
                                     lastStepTimeMs = now
                                     currentCount++
-                                    try {
-                                        StepPrefs.setDailySteps(context, StepPrefs.getDailySteps(context) + 1)
-                                    } catch (_: Throwable) {}
+                                    if (!WatchdogService.isStepSensorListening) {
+                                        try {
+                                            StepPrefs.setDailySteps(context, StepPrefs.getDailySteps(context) + 1)
+                                        } catch (_: Throwable) {}
+                                    }
                                     updateAllGateVisuals()
                                 }
                             }

@@ -401,8 +401,12 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
                 buttonText = if (usageReady) "✓ Done" else "1. Grant Usage →",
                 palette = palette
             ) {
-                SettingsTamperGuard.grantPermissionSetupGrace(this)
-                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                if (usageReady) {
+                    Toast.makeText(this, "✓ Usage Access is already active.", Toast.LENGTH_SHORT).show()
+                } else {
+                    SettingsTamperGuard.grantPermissionSetupGrace(this)
+                    startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                }
             }
         )
 
@@ -522,8 +526,23 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
                 isDone = batteryReady,
                 palette = palette
             ) {
-                SettingsTamperGuard.grantPermissionSetupGrace(this)
-                requestBatteryExemption()
+                if (batteryReady) {
+                    Toast.makeText(this, "✓ Battery Optimization is already unrestricted.", Toast.LENGTH_SHORT).show()
+                } else if (SettingsTamperGuard.areAllCoreSetupPermissionsGranted(this) &&
+                    SettingsTamperGuard.isFocusLockEnforcedNow(this)
+                ) {
+                    CognitiveFrictionGate.show(
+                        context = this,
+                        title = "Battery Settings Access",
+                        reasonPrompt = "Fortress Lock is active. Complete proof-of-effort to open Battery Optimization settings."
+                    ) {
+                        SettingsTamperGuard.grantPermissionSetupGrace(this, 60_000L, verifiedByFriction = true)
+                        requestBatteryExemption()
+                    }
+                } else {
+                    SettingsTamperGuard.grantPermissionSetupGrace(this)
+                    requestBatteryExemption()
+                }
             }
         )
         step4ButtonsRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(8f), 1) })
@@ -533,8 +552,12 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
                 isDone = adminReady,
                 palette = palette
             ) {
-                SettingsTamperGuard.grantPermissionSetupGrace(this)
-                requestDeviceAdmin()
+                if (adminReady) {
+                    Toast.makeText(this, "✓ Device Admin Lock is already active.", Toast.LENGTH_SHORT).show()
+                } else {
+                    SettingsTamperGuard.grantPermissionSetupGrace(this)
+                    requestDeviceAdmin()
+                }
             }
         )
         step4Container.addView(step4ButtonsRow)
@@ -563,6 +586,14 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
             }
             setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
             setOnClickListener {
+                if (shieldReady) {
+                    Toast.makeText(
+                        this@AuxiliarySettingsActivity,
+                        "✓ Accessibility Blocker Shield is already active and protecting your focus.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@setOnClickListener
+                }
                 // Mark Steps 2 & 3 seen if user jumps straight to Step 4 so they aren't stuck
                 UiThemePrefs.markSetupCategoriesConfigured(this@AuxiliarySettingsActivity)
                 UiThemePrefs.markSetupScheduleConfigured(this@AuxiliarySettingsActivity)
@@ -588,9 +619,9 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
         }
         val notifFinalBtn = Button(this).apply {
             text = if (notifReady) {
-                "✓ 4D. Smart Notifications & 1-Tap Pay Safe Active"
+                "✓ 4D. Smart Notifications Active"
             } else {
-                "🔔 4D. Allow Smart Notifications & 1-Tap Pay Safe →"
+                "🔔 4D. Allow Smart Notifications →"
             }
             textSize = 12f
             isAllCaps = false
@@ -1764,7 +1795,7 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
         })
         titleCol.addView(TextView(this).apply {
-            text = "Auto-updates all day: Morning Goals & To-Do → Live Focus & Steps → Evening Green Discipline Check-In → Night Whole-Day Summary + 1-Tap Pay Safe."
+            text = "Auto-updates all day: Morning Goals & To-Do → Live Focus & Steps → Evening Green Discipline Check-In → Night Whole-Day Summary."
             textSize = 11.6f
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, dp(3f), dp(8f), 0)
@@ -1911,16 +1942,34 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
         val autoYieldSwitch = Switch(this).apply {
             isChecked = autoYield
             setOnCheckedChangeListener { v, checked ->
-                SensoryFeedbackEngine.toggle(this@AuxiliarySettingsActivity, v)
-                PaymentSafeModeManager.setAutoYieldEnabled(this@AuxiliarySettingsActivity, checked)
-                renderActiveTab()
+                if (!checked) {
+                    // Gate disabling Auto-Yield for Payment Apps behind CognitiveFrictionGate
+                    isChecked = true
+                    CognitiveFrictionGate.show(
+                        context = this@AuxiliarySettingsActivity,
+                        title = "Disable Payment Auto-Yield",
+                        reasonPrompt = "Disabling automatic payment auto-yield requires physical proof-of-effort and confirmation."
+                    ) {
+                        PaymentSafeModeManager.setAutoYieldEnabled(this@AuxiliarySettingsActivity, false)
+                        Toast.makeText(
+                            this@AuxiliarySettingsActivity,
+                            "Payment Auto-Yield disabled.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        renderActiveTab()
+                    }
+                } else {
+                    SensoryFeedbackEngine.toggle(this@AuxiliarySettingsActivity, v)
+                    PaymentSafeModeManager.setAutoYieldEnabled(this@AuxiliarySettingsActivity, true)
+                    renderActiveTab()
+                }
             }
         }
         topRow.addView(autoYieldSwitch)
         card.addView(topRow)
 
         card.addView(TextView(this).apply {
-            text = "$statusBadge\nTip: Tap '💳 Pay Safe' in the Focus Shield notification or add the 'Pay Safe Mode' Quick Settings Tile before opening BHIM."
+            text = "$statusBadge\nAutomatic only: Focus Elite detects UPI & banking apps (BHIM, GPay, PhonePe, YONO, etc.) automatically with zero manual toggle."
             textSize = 11.2f
             setTextColor(if (zeroTouchReady) Color.parseColor("#34D399") else Color.parseColor("#CBD5E1"))
             setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
@@ -1943,41 +1992,37 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
             ).apply { topMargin = dp(10f) }
         }
 
-        val togglePaySafeBtn = Button(this).apply {
-            text = if (paySafeActive || !a11yEnabled) "🛡️ Resume Shield" else "💳 Pay Safe Now"
-            textSize = 12f
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                cornerRadius = dp(11f).toFloat()
-                setColor(if (paySafeActive || !a11yEnabled) Color.parseColor("#10B981") else palette.accentColor)
-            }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6f)
-            }
-            setOnClickListener { v ->
-                SensoryFeedbackEngine.toggle(this@AuxiliarySettingsActivity, v)
-                if (paySafeActive || !a11yEnabled) {
+        // Only show "Resume Shield" when Pay Safe is active or Accessibility is currently disabled.
+        // Never show a manual "Pay Safe Now" trigger button.
+        if (paySafeActive || !a11yEnabled) {
+            val resumeShieldBtn = Button(this).apply {
+                text = "🛡️ Resume Shield"
+                textSize = 12f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(11f).toFloat()
+                    setColor(Color.parseColor("#10B981"))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(6f)
+                }
+                setOnClickListener { v ->
+                    SensoryFeedbackEngine.toggle(this@AuxiliarySettingsActivity, v)
                     val restored = PaymentSafeModeManager.exitPaymentSafeModeAndRestore(
                         this@AuxiliarySettingsActivity,
                         reason = "settings_btn"
                     )
                     if (!restored) {
-                        SettingsTamperGuard.grantPermissionSetupGrace(this@AuxiliarySettingsActivity, 180_000L)
+                        SettingsTamperGuard.grantAccessibilityResumeOnlyGrace(this@AuxiliarySettingsActivity, 120_000L)
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }
-                } else {
-                    PaymentSafeModeManager.enterPaymentSafeMode(
-                        this@AuxiliarySettingsActivity,
-                        triggeringPackage = null,
-                        autoTriggered = false
-                    )
+                    renderActiveTab()
                 }
-                renderActiveTab()
             }
+            btnRow.addView(resumeShieldBtn)
         }
-        btnRow.addView(togglePaySafeBtn)
 
         val zeroTouchBtn = Button(this).apply {
             text = if (zeroTouchReady) "✓ Zero-Touch Ready" else "⚡ Zero-Touch Setup"
@@ -2120,10 +2165,12 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
     ) {
         if (FocusLayerManager.isLockedUntilCalendarHoliday(this)) {
             onCancelRevert?.invoke()
+            val reqSteps = CognitiveFrictionGate.getCurrentStepTarget(this)
+            val reqSquats = CognitiveFrictionGate.getCurrentSquatTarget(this)
             CognitiveFrictionGate.show(
                 context = this,
                 title = actionTitle,
-                reasonPrompt = "Fortress Lock is active (${FocusLayerManager.formatWindowSummary(this)}). Complete physical proof-of-effort (25 steps or 10 squats) + commitment phrase to authorize '$actionTitle'."
+                reasonPrompt = "Fortress Lock is active (${FocusLayerManager.formatWindowSummary(this)}). Complete physical proof-of-effort ($reqSteps steps or $reqSquats squats) + commitment phrase to authorize '$actionTitle'."
             ) {
                 onAuthorized()
             }
@@ -2690,10 +2737,25 @@ class AuxiliarySettingsActivity : AppCompatActivity() {
                 }
                 setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
                 setOnClickListener {
+                    val (canBreak, denyReason) = FocusLayerManager.canGrantAdaptiveBreak(this@AuxiliarySettingsActivity)
+                    if (!canBreak) {
+                        Toast.makeText(
+                            this@AuxiliarySettingsActivity,
+                            "🛡️ ${denyReason ?: "Adaptive break unavailable right now."}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@setOnClickListener
+                    }
                     runWithFortressGateIfLocked(actionTitle = "Unlock 15-Minute Adaptive Break") {
-                        FocusLayerManager.grantAdaptiveBreak(this@AuxiliarySettingsActivity, 15)
-                        Toast.makeText(this@AuxiliarySettingsActivity, "15-minute adaptive break granted.", Toast.LENGTH_SHORT).show()
-                        renderActiveTab()
+                        if (FocusLayerManager.grantAdaptiveBreak(this@AuxiliarySettingsActivity, 15)) {
+                            val used = FocusLayerManager.getAdaptiveBreaksUsedToday(this@AuxiliarySettingsActivity)
+                            Toast.makeText(
+                                this@AuxiliarySettingsActivity,
+                                "15-minute adaptive break granted ($used/${FocusLayerManager.MAX_ADAPTIVE_BREAKS_PER_DAY} used today).",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            renderActiveTab()
+                        }
                     }
                 }
             }

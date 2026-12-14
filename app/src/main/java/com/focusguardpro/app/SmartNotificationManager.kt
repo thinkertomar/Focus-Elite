@@ -124,7 +124,15 @@ object SmartNotificationManager {
     }
 
     fun openAppNotificationSettings(context: Context) {
-        SettingsTamperGuard.grantPermissionSetupGrace(context, 180_000L)
+        if (hasNotificationPermission(context)) {
+            return
+        }
+        // Only grant setup grace if core permissions are not yet all locked under Fortress Lock
+        if (!SettingsTamperGuard.areAllCoreSetupPermissionsGranted(context) ||
+            !SettingsTamperGuard.isFocusLockEnforcedNow(context)
+        ) {
+            SettingsTamperGuard.grantPermissionSetupGrace(context, 120_000L)
+        }
         try {
             val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                 putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -132,13 +140,18 @@ object SmartNotificationManager {
             }
             context.startActivity(intent)
         } catch (_: Throwable) {
-            try {
-                val fallback = Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:${context.packageName}")
-                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                context.startActivity(fallback)
-            } catch (_: Throwable) {}
+            // Avoid falling back to App Info Details during active Fortress Lock
+            if (!SettingsTamperGuard.areAllCoreSetupPermissionsGranted(context) ||
+                !SettingsTamperGuard.isFocusLockEnforcedNow(context)
+            ) {
+                try {
+                    val fallback = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}")
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    context.startActivity(fallback)
+                } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -162,7 +175,7 @@ object SmartNotificationManager {
                 "Focus Elite Smart Notification",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Live all-day Smart Notification: Goals, To-Do List, Study & Physical progress, Evening Check-In, Night Summary & 1-Tap Pay Safe"
+                description = "Live all-day Smart Notification: Goals, To-Do List, Study & Physical progress, Evening Check-In & Night Summary"
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
@@ -434,28 +447,28 @@ object SmartNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Action 1 (ALWAYS PRESENT): 1-Tap Pay Safe / Resume Shield
-        val payActionIntent = Intent(appCtx, PaymentSafeActionReceiver::class.java).apply {
-            action = if (paySafeActive || !a11yEnabled) {
-                PaymentSafeActionReceiver.ACTION_RESUME_SHIELD
-            } else {
-                PaymentSafeActionReceiver.ACTION_ENTER_PAY_SAFE
+        // Action 1 (ONLY WHEN SHIELD IS PAUSED): Resume Shield — never show a manual 1-tap Pay Safe trigger
+        val showResumeAction = paySafeActive || !a11yEnabled
+        val resumeActionPi = if (showResumeAction) {
+            val resumeIntent = Intent(appCtx, PaymentSafeActionReceiver::class.java).apply {
+                action = PaymentSafeActionReceiver.ACTION_RESUME_SHIELD
             }
+            PendingIntent.getBroadcast(
+                appCtx,
+                2091,
+                resumeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        } else {
+            null
         }
-        val payActionPi = PendingIntent.getBroadcast(
-            appCtx,
-            if (paySafeActive || !a11yEnabled) 2091 else 2090,
-            payActionIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val payActionLabel = if (paySafeActive || !a11yEnabled) "🛡️ Resume Shield" else "💳 Pay Safe"
 
         if (!smartEnabled && !paySafeActive) {
             val summary = FocusLayerManager.formatWindowSummary(appCtx)
             val isFocus = FocusLayerManager.isActiveNow(appCtx) ||
                 FocusSessionManager.snapshot.value.state == FocusSessionManager.SessionState.RUNNING
             val text = if (isFocus) "Focus Mode Active ($summary) · Distractions blocked" else "Focus Shield Monitoring · Window: $summary"
-            return NotificationCompat.Builder(appCtx, FocusForegroundMonitorService.CHANNEL_ID)
+            val builder = NotificationCompat.Builder(appCtx, FocusForegroundMonitorService.CHANNEL_ID)
                 .setContentTitle("Focus Elite Shield")
                 .setContentText(text)
                 .setSmallIcon(R.drawable.ic_shield_security)
@@ -463,8 +476,10 @@ object SmartNotificationManager {
                 .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setContentIntent(mainPi)
-                .addAction(0, payActionLabel, payActionPi)
-                .build()
+            if (resumeActionPi != null) {
+                builder.addAction(0, "🛡️ Resume Shield", resumeActionPi)
+            }
+            return builder.build()
         }
 
         val snap = computeLiveSnapshot(appCtx)
@@ -509,7 +524,7 @@ object SmartNotificationManager {
             else -> "🏃 Fitness"
         }
 
-        return NotificationCompat.Builder(appCtx, FocusForegroundMonitorService.CHANNEL_ID)
+        val builder = NotificationCompat.Builder(appCtx, FocusForegroundMonitorService.CHANNEL_ID)
             .setContentTitle(snap.title)
             .setContentText(snap.shortSummary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(snap.expandedBody))
@@ -518,7 +533,10 @@ object SmartNotificationManager {
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(mainPi)
-            .addAction(0, payActionLabel, payActionPi)
+        if (resumeActionPi != null) {
+            builder.addAction(0, "🛡️ Resume Shield", resumeActionPi)
+        }
+        return builder
             .addAction(0, todoLabel, todoPi)
             .addAction(0, thirdLabel, thirdPi)
             .build()

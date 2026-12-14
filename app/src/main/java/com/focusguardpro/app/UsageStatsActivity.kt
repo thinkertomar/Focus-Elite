@@ -143,8 +143,13 @@ class UsageStatsActivity : AppCompatActivity() {
         appUsageList.adapter = smoothAdapter
 
         findViewById<Button>(R.id.btnGrantUsageAccess)?.setOnClickListener {
-            SettingsTamperGuard.grantPermissionSetupGrace(this, 180_000L)
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            if (SettingsTamperGuard.hasUsageStatsPermission(this)) {
+                Toast.makeText(this, "✓ Usage Access permission is already active.", Toast.LENGTH_SHORT).show()
+                refresh()
+            } else {
+                SettingsTamperGuard.grantPermissionSetupGrace(this, 180_000L)
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
         }
 
         // Interactive Last 7 Days bar click: tapping any day (e.g. Tue Nov 17) loads that day's full breakdown
