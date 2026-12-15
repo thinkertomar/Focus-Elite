@@ -7,7 +7,10 @@
     android:background="@drawable/bg_card"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="10dp"
+    android:paddingStart="12dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="8dp"
     tools:viewBindingIgnore="true">
 
     <ImageView
@@ -21,7 +24,10 @@
         android:id="@+id/catName"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginEnd="8dp"
         android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="2"
         android:textColor="@color/text_primary"
         android:textSize="13sp" />
 
@@ -29,20 +35,41 @@
         android:id="@+id/studyCheckBox"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:contentDescription="Study category (always allowed)"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
+        android:paddingStart="2dp"
+        android:paddingEnd="6dp"
         android:text="S"
-        android:textColor="@color/success_green" />
+        android:textColor="@color/success_green"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
     <CheckBox
         android:id="@+id/improvementCheckBox"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:contentDescription="Improve category (always allowed)"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
+        android:paddingStart="2dp"
+        android:paddingEnd="6dp"
         android:text="I"
-        android:textColor="@color/improve_blue" />
+        android:textColor="@color/improve_blue"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
     <CheckBox
         android:id="@+id/ignoreCheckBox"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:contentDescription="Ignore category (30 minute daily cap)"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
+        android:paddingStart="2dp"
+        android:paddingEnd="4dp"
         android:text="X"
-        android:textColor="@color/text_secondary" />
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 </LinearLayout>

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,7 +17,13 @@ import org.robolectric.annotation.Config
 class PracticeWebViewAllowlistTest {
 
     @Test
-    fun allowlist_permitsLocalBundledAssetsAndExactHttpsCdnHostsOnly() {
+    fun allowlist_permitsOnlyLocalBundledAssetsInlineDataAndAboutBlank() {
+        assertEquals(
+            "100% offline architecture must allow zero remote hosts",
+            emptySet<String>(),
+            PracticeSessionActivity.ALLOWED_REMOTE_HOSTS
+        )
+
         // Allowed local assets
         assertTrue(
             PracticeSessionActivity.isAllowedLocalAssetUri(
@@ -28,16 +35,9 @@ class PracticeWebViewAllowlistTest {
                 Uri.parse("file:///android_asset/jee-pwa/app.js")
             )
         )
-
-        // Allowed HTTPS hosts
         assertTrue(
             PracticeSessionActivity.isAllowedResourceUri(
-                Uri.parse("https://cdn.quizrr.in/images/physics/q101.png")
-            )
-        )
-        assertTrue(
-            PracticeSessionActivity.isAllowedResourceUri(
-                Uri.parse("https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js")
+                Uri.parse("file:///android_asset/jee-pwa/diagrams/123456789abc.png")
             )
         )
 
@@ -47,11 +47,13 @@ class PracticeWebViewAllowlistTest {
     }
 
     @Test
-    fun allowlist_hardBlocksLocalhostCleartextTrackersSubdomainSpoofingAndPathTraversal() {
+    fun allowlist_hardBlocksAllRemoteHostsLocalhostCleartextTrackersAndPathTraversal() {
         val blockedResources = listOf(
+            "https://cdn.quizrr.in/images/physics/q101.png",
+            "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js",
             "http://localhost:3000/api/progress",
             "http://127.0.0.1:3000/api/status",
-            "http://cdn.quizrr.in/images/q1.png", // cleartext HTTP
+            "http://cdn.quizrr.in/images/q1.png",
             "https://fonts.googleapis.com/css2?family=Space+Grotesk",
             "https://cdn.quizrr.in.evil.com/payload.js",
             "https://cdn.quizrr.in@evil.com/payload.js",
@@ -73,13 +75,15 @@ class PracticeWebViewAllowlistTest {
     }
 
     @Test
-    fun bundledJeePwaAssets_containNoTermuxLocalhostOrGoogleFontsDependencies() {
+    fun bundledJeePwaAssets_containNoExternalNetworkDependencies() {
         val context: Context = ApplicationProvider.getApplicationContext()
         val appJs = context.assets.open("jee-pwa/app.js").bufferedReader().use { it.readText() }
         val stylesCss = context.assets.open("jee-pwa/styles.css").bufferedReader().use { it.readText() }
+        val indexHtml = context.assets.open("jee-pwa/index.html").bufferedReader().use { it.readText() }
 
         assertFalse("app.js must not call http://localhost:3000", appJs.contains("localhost:3000"))
         assertFalse("app.js must not perform Termux /api fetches", appJs.contains("fetch("))
         assertFalse("styles.css must not import external Google Fonts", stylesCss.contains("fonts.googleapis.com"))
+        assertFalse("index.html must not load external MathJax CDN", indexHtml.contains("cdn.jsdelivr.net"))
     }
 }

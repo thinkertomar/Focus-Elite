@@ -1,20 +1,27 @@
 package com.focusguardpro.app
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.roundToInt
@@ -28,21 +35,41 @@ class CategorySettingsActivity : AppCompatActivity() {
     private var initialImprovementApps: Set<String> = emptySet()
     private var initialIgnoredApps: Set<String> = emptySet()
     private var unlockedByProofOfEffort: Boolean = false
-    private var proofUnlockBtn: Button? = null
-    private var systemSafeBannerInjected: Boolean = false
+    private var activeInfoDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_category_settings)
 
+        val rootContainer = findViewById<View>(R.id.categoryRootContainer)
+        if (rootContainer != null) {
+            val basePad = dp(16f)
+            ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                view.setPadding(
+                    basePad + bars.left,
+                    basePad + bars.top,
+                    basePad + bars.right,
+                    basePad + bars.bottom
+                )
+                insets
+            }
+        }
+
         initialStudyApps = AppCategoryPrefs.getStudyApps(this)
         initialImprovementApps = AppCategoryPrefs.getImprovementApps(this)
         initialIgnoredApps = AppCategoryPrefs.getIgnoredApps(this)
 
-        injectSystemAppsExcludedBanner()
-
         findViewById<TextView>(R.id.categoryBackButton).setOnClickListener {
             attemptSaveAndExit()
+        }
+
+        findViewById<ImageButton>(R.id.btnCategoryInfo)?.setOnClickListener {
+            showCategoryInfoDialog()
+        }
+
+        findViewById<View>(R.id.categoryLegendRow)?.setOnClickListener {
+            showCategoryInfoDialog()
         }
 
         val recyclerView = findViewById<RecyclerView>(R.id.categoryAppList)
@@ -81,16 +108,272 @@ class CategorySettingsActivity : AppCompatActivity() {
         applyFocusLock()
     }
 
+    override fun onDestroy() {
+        activeInfoDialog?.dismiss()
+        activeInfoDialog = null
+        super.onDestroy()
+    }
+
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).roundToInt()
 
-    private fun injectSystemAppsExcludedBanner() {
-        if (systemSafeBannerInjected) return
-        val searchBox = findViewById<View>(R.id.etSearchApps) ?: return
-        val parent = searchBox.parent as? LinearLayout ?: return
-        val searchIndex = parent.indexOfChild(searchBox)
-        if (searchIndex < 0) return
+    private fun applyFocusLock() {
+        val isFortressLocked = FocusLayerManager.isLockedUntilCalendarHoliday(this)
+        val graceMins = FocusLayerManager.getPreWindowGraceRemainingMinutes(this)
 
-        val banner = LinearLayout(this).apply {
+        // Keep inline notice card hidden so the screen stays clean; status lives inside top-right Info icon
+        findViewById<LinearLayout>(R.id.focusLockNoticeCard)?.visibility = View.GONE
+        adapter.setLocked(false) // Allow demoting to Distract freely; promotions remain gated in attemptSaveAndExit()
+
+        val infoBtn = findViewById<ImageButton>(R.id.btnCategoryInfo)
+        if (infoBtn != null) {
+            when {
+                isFortressLocked && !unlockedByProofOfEffort -> {
+                    infoBtn.imageTintList = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
+                    infoBtn.contentDescription = "App categories info — Fortress Lock active, tap for details and S/I/X guide"
+                }
+                graceMins > 0 -> {
+                    infoBtn.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+                    infoBtn.contentDescription = "App categories info — Grace period open ($graceMins min left), tap for S/I/X guide"
+                }
+                else -> {
+                    infoBtn.imageTintList = ColorStateList.valueOf(Color.parseColor("#00E5FF"))
+                    infoBtn.contentDescription = "App categories info — S/I/X guide and system apps info"
+                }
+            }
+        }
+
+        findViewById<Button>(R.id.categorySaveButton).isEnabled = true
+    }
+
+    internal fun showCategoryInfoDialog() {
+        activeInfoDialog?.dismiss()
+
+        val isFortressLocked = FocusLayerManager.isLockedUntilCalendarHoliday(this)
+        val graceMins = FocusLayerManager.getPreWindowGraceRemainingMinutes(this)
+
+        val scroll = ScrollView(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(18f), dp(18f), dp(14f))
+            setBackgroundColor(Color.parseColor("#0B111A"))
+        }
+        scroll.addView(root)
+
+        // Header
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12f) }
+        }
+        titleRow.addView(TextView(this).apply {
+            text = "App Categories Guide"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F1F5F9"))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        root.addView(titleRow)
+
+        // 1. Live Lock / Grace Status Card
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            val (bgHex, strokeHex) = when {
+                isFortressLocked && !unlockedByProofOfEffort -> "#261214" to "#EF4444"
+                graceMins > 0 -> "#1A190C" to "#F59E0B"
+                else -> "#0D241C" to "#10B981"
+            }
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12f).toFloat()
+                setColor(Color.parseColor(bgHex))
+                setStroke(dp(1f), Color.parseColor(strokeHex))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12f) }
+        }
+
+        val (statusTitle, statusTitleColor, statusBody) = when {
+            isFortressLocked && !unlockedByProofOfEffort -> Triple(
+                "🔒 Fortress Lock Active",
+                "#FCA5A5",
+                "Focus hours are active. You can still uncheck apps to block them, while promoting an app into S, I, or X requires Proof-of-Effort."
+            )
+            isFortressLocked && unlockedByProofOfEffort -> Triple(
+                "🔓 Promotions Unlocked (This Session)",
+                "#4ADE80",
+                "Proof-of-Effort verified. You can freely edit and save app categories during this session."
+            )
+            graceMins > 0 -> Triple(
+                "⚡ Pre-Window Grace Period Open ($graceMins min left)",
+                "#FCD34D",
+                "Fortress Lock begins in $graceMins min. You can freely edit categories right now."
+            )
+            else -> Triple(
+                "✓ Free Edit Window Open",
+                "#4ADE80",
+                "You can freely classify apps right now without Fortress Lock friction."
+            )
+        }
+
+        statusCard.addView(TextView(this).apply {
+            text = statusTitle
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(statusTitleColor))
+        })
+        statusCard.addView(TextView(this).apply {
+            text = statusBody
+            textSize = 12f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(0, dp(4f), 0, 0)
+            setLineSpacing(0f, 1.15f)
+        })
+
+        var dialogRef: AlertDialog? = null
+        if (isFortressLocked && !unlockedByProofOfEffort) {
+            statusCard.addView(Button(this).apply {
+                text = "🏋️ Unlock Category Promotions (Proof-of-Effort)"
+                textSize = 11.5f
+                isAllCaps = false
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                minHeight = dp(44f)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(Color.parseColor("#DC2626"))
+                    setStroke(dp(1f), Color.parseColor("#FCA5A5"))
+                }
+                setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10f) }
+                setOnClickListener {
+                    dialogRef?.dismiss()
+                    CognitiveFrictionGate.show(
+                        context = this@CategorySettingsActivity,
+                        title = "Unlock Category Promotions",
+                        reasonPrompt = "Fortress Lock freezes whitelisting new Study/Improve/Ignored apps during focus hours. Complete physical proof-of-effort to unlock category promotions."
+                    ) {
+                        unlockedByProofOfEffort = true
+                        Toast.makeText(
+                            this@CategorySettingsActivity,
+                            "🔓 Category promotions unlocked for this session!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        applyFocusLock()
+                    }
+                }
+            })
+        }
+        root.addView(statusCard)
+
+        // 2. S / I / X Category Key Card
+        val keyCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12f).toFloat()
+                setColor(Color.parseColor("#0E151E"))
+                setStroke(dp(1f), Color.parseColor("#1F2D3D"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12f) }
+        }
+        keyCard.addView(TextView(this).apply {
+            text = "What S, I, and X Mean"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F1F5F9"))
+            setPadding(0, 0, 0, dp(8f))
+        })
+
+        fun addCategoryRow(badge: String, badgeBg: String, badgeText: String, title: String, desc: String) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.TOP
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8f) }
+            }
+            row.addView(TextView(this).apply {
+                text = badge
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor(badgeText))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8f).toFloat()
+                    setColor(Color.parseColor(badgeBg))
+                    setStroke(dp(1f), Color.parseColor(badgeText))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(28f), dp(28f)).apply {
+                    marginEnd = dp(10f)
+                    topMargin = dp(2f)
+                }
+            })
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            textCol.addView(TextView(this).apply {
+                text = title
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor(badgeText))
+            })
+            textCol.addView(TextView(this).apply {
+                text = desc
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#CBD5E1"))
+                setLineSpacing(0f, 1.15f)
+            })
+            row.addView(textCol)
+            keyCard.addView(row)
+        }
+
+        addCategoryRow(
+            badge = "S",
+            badgeBg = "#0D2818",
+            badgeText = "#4ADE80",
+            title = "Study — Always Allowed",
+            desc = "Stays open during Focus Shield and counts toward your Study & Focus score (lectures, PDFs, notes, coding)."
+        )
+        addCategoryRow(
+            badge = "I",
+            badgeBg = "#0C2338",
+            badgeText = "#38BDF8",
+            title = "Improve — Always Allowed",
+            desc = "Productive self-improvement & skill-building apps allowed during Focus Shield (reading, languages, fitness, tools)."
+        )
+        addCategoryRow(
+            badge = "X",
+            badgeBg = "#1A2230",
+            badgeText = "#94A3B8",
+            title = "Ignore — 30 min/day Cap",
+            desc = "Neutral utility apps capped at 30 minutes per day and excluded from Study/Distract scoring (banking, delivery, travel)."
+        )
+        addCategoryRow(
+            badge = "—",
+            badgeBg = "#261214",
+            badgeText = "#F87171",
+            title = "Unchecked — Distract (Blocked)",
+            desc = "Leave all three boxes unchecked to treat the app as a distraction and block it automatically during Focus Shield."
+        )
+        root.addView(keyCard)
+
+        // 3. System Apps Excluded Card
+        val sysCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
             background = GradientDrawable().apply {
@@ -101,101 +384,53 @@ class CategorySettingsActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = dp(12f)
-            }
+            ).apply { bottomMargin = dp(12f) }
         }
-
-        val bannerTitle = TextView(this).apply {
-            text = "🛡️ All Android System Apps Automatically Allowed & Excluded"
-            textSize = 12f
+        sysCard.addView(TextView(this).apply {
+            text = "🛡️ Android System Apps Automatically Allowed"
+            textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#4ADE80"))
-        }
-        val bannerDesc = TextView(this).apply {
-            text = "System utilities (Phone, SMS, Camera, Clock/Alarm, Calculator, Contacts, Files, Settings, Payments) are excluded from this list and always work 24/7. Classify your apps below into Study (always allowed), Improve (always allowed), or Ignored (30m/day cap)."
+        })
+        sysCard.addView(TextView(this).apply {
+            text = "System utilities (Phone, SMS, Camera, Clock/Alarm, Calculator, Contacts, Files, Settings, Payments) are automatically excluded from this list and always work 24/7."
             textSize = 11.5f
             setTextColor(Color.parseColor("#CBD5E1"))
-            setPadding(0, dp(3f), 0, 0)
+            setPadding(0, dp(4f), 0, 0)
             setLineSpacing(0f, 1.15f)
-        }
-        banner.addView(bannerTitle)
-        banner.addView(bannerDesc)
+        })
+        root.addView(sysCard)
 
-        parent.addView(banner, searchIndex)
-        systemSafeBannerInjected = true
-    }
-
-    private fun applyFocusLock() {
-        val isFortressLocked = FocusLayerManager.isLockedUntilCalendarHoliday(this)
-        val graceMins = FocusLayerManager.getPreWindowGraceRemainingMinutes(this)
-        val noticeCard = findViewById<LinearLayout>(R.id.focusLockNoticeCard)
-
-        if (isFortressLocked && !unlockedByProofOfEffort) {
-            noticeCard.visibility = View.VISIBLE
-            ensureProofButtonInNoticeCard(noticeCard)
-            adapter.setLocked(false) // Allow unchecking (demoting to Blocked), gate promotions on Save
-        } else if (graceMins > 0) {
-            noticeCard.visibility = View.VISIBLE
-            ensureGraceBannerInNoticeCard(noticeCard, graceMins)
-            adapter.setLocked(false)
-        } else {
-            noticeCard.visibility = View.GONE
-            adapter.setLocked(false)
-        }
-        findViewById<Button>(R.id.categorySaveButton).isEnabled = true
-    }
-
-    private fun ensureProofButtonInNoticeCard(noticeCard: LinearLayout) {
-        if (proofUnlockBtn != null && proofUnlockBtn?.parent == noticeCard) {
-            proofUnlockBtn?.visibility = View.VISIBLE
-            return
-        }
-        val btn = Button(this).apply {
-            text = "🏋️ Unlock Category Promotions (Proof-of-Effort)"
-            textSize = 11.5f
+        // Close button
+        val closeBtn = Button(this).apply {
+            text = "Got It"
             isAllCaps = false
-            gravity = android.view.Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            minHeight = dp(42f)
+            setTextColor(Color.parseColor("#060B10"))
+            minHeight = dp(48f)
             background = GradientDrawable().apply {
-                cornerRadius = dp(10f).toFloat()
-                setColor(Color.parseColor("#DC2626"))
-                setStroke(dp(1f), Color.parseColor("#FCA5A5"))
+                cornerRadius = dp(12f).toFloat()
+                setColor(Color.parseColor("#00B8D4"))
             }
-            setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8f) }
-            setOnClickListener {
-                CognitiveFrictionGate.show(
-                    context = this@CategorySettingsActivity,
-                    title = "Unlock Category Promotions",
-                    reasonPrompt = "Fortress Lock freezes whitelisting new Study/Ignored apps during focus hours. Complete physical proof-of-effort to unlock category promotions."
-                ) {
-                    unlockedByProofOfEffort = true
-                    Toast.makeText(
-                        this@CategorySettingsActivity,
-                        "🔓 Category promotions unlocked for this session!",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    applyFocusLock()
-                }
-            }
+            )
+            setOnClickListener { dialogRef?.dismiss() }
         }
-        noticeCard.addView(btn)
-        proofUnlockBtn = btn
-    }
+        root.addView(closeBtn)
 
-    private fun ensureGraceBannerInNoticeCard(noticeCard: LinearLayout, graceMins: Int) {
-        proofUnlockBtn?.visibility = View.GONE
-        val firstTv = (0 until noticeCard.childCount)
-            .mapNotNull { noticeCard.getChildAt(it) as? TextView }
-            .firstOrNull { it != proofUnlockBtn }
-        firstTv?.text = "⚡ Pre-Window Grace Period Open ($graceMins min left before Fortress Lock). You can freely edit categories right now."
+        val dialog = AlertDialog.Builder(this)
+            .setView(scroll)
+            .create()
+        dialogRef = dialog
+        activeInfoDialog = dialog
+        dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+            cornerRadius = dp(18f).toFloat()
+            setColor(Color.parseColor("#0B111A"))
+            setStroke(dp(1f), Color.parseColor("#1F2D3D"))
+        })
+        dialog.show()
     }
 
     private fun buildRows(): List<CategoryAppRow> {

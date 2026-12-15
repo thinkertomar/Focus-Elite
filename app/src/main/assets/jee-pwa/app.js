@@ -1329,21 +1329,18 @@ function handleImgError(imgEl) {
   const rawSrc = imgEl.getAttribute('data-orig-src') || imgEl.getAttribute('src') || '';
   const attempts = Number(imgEl.dataset.retryCount || '0') || 0;
 
-  // Automatic 1-time native HTTPS -> base64 data URI fallback so file:// WebView origin
-  // or intercepted response quirks never leave a broken image icon when bytes are reachable.
+  // Automatic 1-time native offline-pack -> base64 data URI fallback so file:// WebView origin
+  // or intercepted response quirks never leave a broken image icon.
   if (rawSrc &&
-      rawSrc.startsWith('https://') &&
+      !rawSrc.startsWith('data:') &&
       imgEl.dataset.bridgeFallbackTried !== '1' &&
       window.FocusEliteBridge &&
       typeof window.FocusEliteBridge.requestDiagramDataUri === 'function') {
     imgEl.dataset.bridgeFallbackTried = '1';
     const reqId = 'diag_' + (++__diagramBridgeSeq);
     __pendingDiagramRequests.set(reqId, { imgEl, rawSrc, attempts });
-    const fetchUrl = attempts > 0
-      ? rawSrc + (rawSrc.includes('?') ? '&' : '?') + 'retry=' + attempts + '&t=' + Date.now()
-      : rawSrc;
     try {
-      window.FocusEliteBridge.requestDiagramDataUri(fetchUrl, reqId);
+      window.FocusEliteBridge.requestDiagramDataUri(rawSrc, reqId);
       return;
     } catch (_) {
       __pendingDiagramRequests.delete(reqId);

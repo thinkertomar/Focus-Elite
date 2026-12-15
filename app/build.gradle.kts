@@ -66,6 +66,10 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        noCompress += "pak"
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true

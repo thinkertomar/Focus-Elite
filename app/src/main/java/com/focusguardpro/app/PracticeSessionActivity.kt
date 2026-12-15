@@ -1,13 +1,7 @@
 package com.focusguardpro.app
 
 import android.annotation.SuppressLint
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.Uri
-import android.net.http.SslError
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -15,7 +9,6 @@ import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
-import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -41,14 +34,12 @@ class PracticeSessionActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "PracticeSession"
         private const val LOCAL_ASSET_BASE_PREFIX = "/android_asset/jee-pwa/"
+        private const val LOCAL_DIAGRAM_PREFIX = "/android_asset/jee-pwa/diagrams/"
         private const val LOCAL_ENTRY_URL = "file:///android_asset/jee-pwa/index.html"
 
-        // Strict Option-A allowlist: ONLY JEE diagrams (Quizrr CDN) and MathJax equations (jsDelivr).
-        // Every other domain, tracker, analytics endpoint, font host, or ad network is hard-blocked.
-        internal val ALLOWED_REMOTE_HOSTS = setOf(
-            "cdn.quizrr.in",
-            "cdn.jsdelivr.net"
-        )
+        // 100% OFFLINE / ZERO-INTERNET: All JEE questions, math rendering, and all 2,224
+        // diagrams are bundled locally inside APK assets. Zero remote domains are permitted.
+        internal val ALLOWED_REMOTE_HOSTS: Set<String> = emptySet()
 
         internal fun isAllowedLocalAssetUri(uri: Uri?): Boolean {
             if (uri == null) return false
@@ -77,12 +68,6 @@ class PracticeSessionActivity : AppCompatActivity() {
             val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
             return when (scheme) {
                 "file" -> isAllowedLocalAssetUri(uri)
-                "https" -> {
-                    if (uri.userInfo != null) return false
-                    if (uri.port != -1 && uri.port != 443) return false
-                    val host = uri.host?.lowercase(Locale.US)?.trimEnd('.') ?: return false
-                    host in ALLOWED_REMOTE_HOSTS
-                }
                 "about" -> uri.toString().equals("about:blank", ignoreCase = true)
                 "data" -> {
                     val ssp = uri.schemeSpecificPart?.lowercase(Locale.US) ?: return false
@@ -92,21 +77,21 @@ class PracticeSessionActivity : AppCompatActivity() {
             }
         }
 
-        internal fun isAllowlistedDiagramUri(uri: Uri?): Boolean {
-            if (uri == null) return false
-            val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
-            if (scheme != "https") return false
-            if (uri.userInfo != null) return false
-            if (uri.port != -1 && uri.port != 443) return false
-            val host = uri.host?.lowercase(Locale.US)?.trimEnd('.') ?: return false
-            return host in JeeDiagramFetcher.DEFAULT_DIAGRAM_HOSTS
+        internal fun isOfflineDiagramAssetUri(uri: Uri?): Boolean {
+            if (!isAllowedLocalAssetUri(uri)) return false
+            val rawPath = uri?.path ?: return false
+            val normalized = try {
+                File(rawPath).canonicalPath
+            } catch (_: Throwable) {
+                return false
+            }
+            return normalized.startsWith(LOCAL_DIAGRAM_PREFIX)
         }
     }
 
     private lateinit var configManager: SystemConfigManager
-    private lateinit var diagramFetcher: JeeDiagramFetcher
+    private lateinit var diagramPack: OfflineDiagramPack
     private var webView: WebView? = null
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,16 +108,9 @@ class PracticeSessionActivity : AppCompatActivity() {
         }
 
         configManager = SystemConfigManager(this)
-        val browserUa = try {
-            WebSettings.getDefaultUserAgent(this)
-        } catch (_: Throwable) {
-            JeeDiagramFetcher.DEFAULT_BROWSER_USER_AGENT
-        }
-        diagramFetcher = JeeDiagramFetcher(
-            cacheDir = applicationContext.cacheDir,
-            allowedHosts = JeeDiagramFetcher.DEFAULT_DIAGRAM_HOSTS,
-            networkAvailableProvider = { isNetworkAvailable() },
-            userAgent = browserUa
+        diagramPack = OfflineDiagramPack(
+            assets = applicationContext.assets,
+            cacheDir = applicationContext.cacheDir
         )
 
         // Always ensure any legacy Exam Lock flag is cleared so the user is never trapped
@@ -159,15 +137,17 @@ class PracticeSessionActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             allowFileAccessFromFileURLs = true
             @Suppress("DEPRECATION")
-            allowUniversalAccessFromFileURLs = true
+            allowUniversalAccessFromFileURLs = false
             loadsImagesAutomatically = true
             blockNetworkImage = false
+            // Hard-disable all network requests at the WebView engine level (100% offline).
+            blockNetworkLoads = true
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setGeolocationEnabled(false)
             @Suppress("DEPRECATION")
             saveFormData = false
             setSupportMultipleWindows(false)
-            cacheMode = resolveWebViewCacheMode()
+            cacheMode = WebSettings.LOAD_NO_CACHE
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
@@ -185,30 +165,21 @@ class PracticeSessionActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
-                fun isDeviceOnline(): Boolean {
-                    return isNetworkAvailable()
-                }
+                fun isDeviceOnline(): Boolean = false
 
                 @JavascriptInterface
                 fun getDiagramDiagnostic(rawUrl: String?): String {
-                    if (rawUrl.isNullOrBlank()) {
-                        return if (isNetworkAvailable()) {
-                            "Diagram URL missing or invalid"
-                        } else {
-                            "Offline — connect to the internet and tap Retry"
-                        }
+                    return if (diagramPack.contains(rawUrl)) {
+                        "Bundled offline diagram ready — tap Retry"
+                    } else {
+                        "Offline diagram asset missing from bundle"
                     }
-                    return diagramFetcher.getDiagnosticSummary(rawUrl)
                 }
 
                 @JavascriptInterface
                 fun reportImageError(rawUrl: String?, attempt: Int, jsOnline: Boolean) {
-                    val safeRef = JeeDiagramFetcher.sanitizeForLog(rawUrl.orEmpty())
-                    val diag = rawUrl?.let { diagramFetcher.getDiagnostic(it) }
-                    Log.w(
-                        TAG,
-                        "Diagram <img> error ref=$safeRef attempt=$attempt jsOnline=$jsOnline nativeOnline=${isNetworkAvailable()} status=${diag?.status ?: "UNKNOWN"} http=${diag?.httpCode ?: -1}"
-                    )
+                    val safeName = OfflineDiagramPack.normalizeDiagramFileName(rawUrl) ?: "unknown"
+                    Log.w(TAG, "Offline diagram <img> error file=$safeName attempt=$attempt inPack=${diagramPack.contains(rawUrl)}")
                 }
 
                 @JavascriptInterface
@@ -217,7 +188,12 @@ class PracticeSessionActivity : AppCompatActivity() {
                     val url = rawUrl.orEmpty().trim()
                     if (safeReqId.isEmpty() || url.isEmpty()) return
                     lifecycleScope.launch(Dispatchers.IO) {
-                        val (dataUri, diagMsg) = diagramFetcher.fetchAsDataUri(url)
+                        val dataUri = diagramPack.fetchAsDataUri(url)
+                        val diagMsg = if (dataUri != null) {
+                            "Loaded from offline pack"
+                        } else {
+                            "Offline diagram asset could not be read"
+                        }
                         val jsReqId = JSONObject.quote(safeReqId)
                         val jsDataUri = if (dataUri != null) JSONObject.quote(dataUri) else "null"
                         val jsDiag = JSONObject.quote(diagMsg)
@@ -261,13 +237,11 @@ class PracticeSessionActivity : AppCompatActivity() {
             ): WebResourceResponse? {
                 val uri = request?.url
                 if (!isAllowedResourceUri(uri)) {
-                    Log.w(TAG, "Blocked disallowed subresource: ${JeeDiagramFetcher.sanitizeForLog(uri?.toString().orEmpty())}")
+                    Log.w(TAG, "Blocked external/disallowed subresource (offline mode): ${uri?.scheme ?: "unknown"}")
                     return buildBlockedResponse()
                 }
-                // Serve allowlisted Quizrr CDN diagrams via our HTTPS-verified, disk-cached fetcher
-                // so file:// origin WebView CORS/cache quirks never break diagram rendering.
-                if (isAllowlistedDiagramUri(uri)) {
-                    return diagramFetcher.fetchAsWebResourceResponse(uri.toString())
+                if (isOfflineDiagramAssetUri(uri)) {
+                    return diagramPack.fetchAsWebResourceResponse(uri?.path)
                 }
                 return super.shouldInterceptRequest(view, request)
             }
@@ -278,65 +252,9 @@ class PracticeSessionActivity : AppCompatActivity() {
                 error: WebResourceError?
             ) {
                 super.onReceivedError(view, request, error)
-                val url = request?.url?.toString().orEmpty()
-                val code = error?.errorCode ?: -1
-                val desc = error?.description?.toString().orEmpty()
-                if (isAllowlistedDiagramUri(request?.url)) {
-                    val status = if (!isNetworkAvailable()) {
-                        JeeDiagramFetcher.DiagnosticStatus.OFFLINE
-                    } else {
-                        JeeDiagramFetcher.DiagnosticStatus.DNS_OR_NETWORK_ERROR
-                    }
-                    diagramFetcher.recordExternalFailure(url, status, 503, "webview_err=$code")
-                }
                 Log.w(
                     TAG,
-                    "WebView resource error ref=${JeeDiagramFetcher.sanitizeForLog(url)} code=$code desc=${desc.take(120)}"
-                )
-            }
-
-            override fun onReceivedHttpError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                errorResponse: WebResourceResponse?
-            ) {
-                super.onReceivedHttpError(view, request, errorResponse)
-                val url = request?.url?.toString().orEmpty()
-                val statusCode = errorResponse?.statusCode ?: -1
-                if (isAllowlistedDiagramUri(request?.url) && diagramFetcher.getDiagnostic(url) == null) {
-                    diagramFetcher.recordExternalFailure(
-                        url,
-                        JeeDiagramFetcher.DiagnosticStatus.HTTP_ERROR,
-                        statusCode,
-                        "http=$statusCode"
-                    )
-                }
-                Log.w(
-                    TAG,
-                    "WebView HTTP error ref=${JeeDiagramFetcher.sanitizeForLog(url)} http=$statusCode"
-                )
-            }
-
-            override fun onReceivedSslError(
-                view: WebView?,
-                handler: SslErrorHandler?,
-                error: SslError?
-            ) {
-                // Security invariant: NEVER call handler.proceed() on TLS/SSL errors.
-                handler?.cancel()
-                val url = error?.url.orEmpty()
-                val primaryError = error?.primaryError ?: -1
-                if (url.isNotEmpty()) {
-                    diagramFetcher.recordExternalFailure(
-                        url,
-                        JeeDiagramFetcher.DiagnosticStatus.SSL_ERROR,
-                        525,
-                        "ssl_err=$primaryError"
-                    )
-                }
-                Log.w(
-                    TAG,
-                    "WebView SSL error (canceled) ref=${JeeDiagramFetcher.sanitizeForLog(url)} primaryError=$primaryError"
+                    "WebView local resource error code=${error?.errorCode ?: -1} desc=${error?.description?.toString()?.take(120)}"
                 )
             }
 
@@ -353,7 +271,6 @@ class PracticeSessionActivity : AppCompatActivity() {
             }
         }
 
-        registerConnectivityMonitor()
         wv.loadUrl(LOCAL_ENTRY_URL)
 
         onBackPressedDispatcher.addCallback(
@@ -373,10 +290,7 @@ class PracticeSessionActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        webView?.let { wv ->
-            wv.settings.cacheMode = resolveWebViewCacheMode()
-            wv.onResume()
-        }
+        webView?.onResume()
     }
 
     override fun onPause() {
@@ -384,74 +298,18 @@ class PracticeSessionActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    private fun resolveWebViewCacheMode(): Int {
-        return if (isNetworkAvailable()) {
-            WebSettings.LOAD_DEFAULT
-        } else {
-            WebSettings.LOAD_CACHE_ELSE_NETWORK
-        }
-    }
-
-    private fun registerConnectivityMonitor() {
-        try {
-            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        webView?.let { wv ->
-                            wv.settings.cacheMode = WebSettings.LOAD_DEFAULT
-                            wv.evaluateJavascript(
-                                "if (typeof window.onNativeNetworkRestored === 'function') { window.onNativeNetworkRestored(); }",
-                                null
-                            )
-                        }
-                    }
-                }
-            }
-            val request = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .build()
-            cm.registerNetworkCallback(request, callback)
-            networkCallback = callback
-        } catch (_: Throwable) {
-            // Best-effort connectivity listener; manual Retry remains available.
-        }
-    }
-
-    private fun unregisterConnectivityMonitor() {
-        val cb = networkCallback ?: return
-        networkCallback = null
-        try {
-            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            cm?.unregisterNetworkCallback(cb)
-        } catch (_: Throwable) {}
-    }
-
     private fun buildBlockedResponse(): WebResourceResponse {
         return WebResourceResponse(
             "text/plain",
             "UTF-8",
             403,
-            "Blocked by Focus Elite Allowlist",
+            "Blocked — Focus Elite is 100% Offline",
             mapOf("Cache-Control" to "no-store"),
             ByteArrayInputStream(ByteArray(0))
         )
     }
 
-    private fun isNetworkAvailable(): Boolean {
-        return try {
-            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-            val net = cm.activeNetwork ?: return false
-            val caps = cm.getNetworkCapabilities(net) ?: return false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        } catch (_: Throwable) {
-            true
-        }
-    }
-
     override fun onDestroy() {
-        unregisterConnectivityMonitor()
         webView?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.destroy()

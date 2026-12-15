@@ -2,10 +2,13 @@ package com.focusguardpro.app
 
 import android.app.Application
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -13,236 +16,142 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
-import java.net.SocketTimeoutException
-import java.util.concurrent.atomic.AtomicInteger
-import javax.net.ssl.SSLException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class JeeDiagramPipelineTest {
 
+    private lateinit var context: Context
     private lateinit var tempCacheDir: File
-
-    // Minimal valid 1x1 PNG header + bytes
-    private val samplePngBytes = byteArrayOf(
-        0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52
-    )
+    private lateinit var pack: OfflineDiagramPack
 
     @Before
     fun setUp() {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        tempCacheDir = File(ctx.cacheDir, "test_jee_diagrams_${System.nanoTime()}").apply { mkdirs() }
+        context = ApplicationProvider.getApplicationContext()
+        tempCacheDir = File(context.cacheDir, "test_offline_pack_${System.nanoTime()}").apply { mkdirs() }
+        pack = OfflineDiagramPack(context.assets, tempCacheDir)
+    }
+
+    private fun hasValidImageMagic(bytes: ByteArray): Boolean {
+        if (bytes.size < 12) return false
+        val isPng = bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+        val isJpeg = bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
+        val isGif = bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte()
+        val isWebp = bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        val isSvg = String(bytes, 0, minOf(bytes.size, 64)).contains("<svg", ignoreCase = true)
+        return isPng || isJpeg || isGif || isWebp || isSvg
     }
 
     @Test
-    fun fetcher_blocksCleartextAndNonAllowlistedHosts() {
-        val calls = AtomicInteger(0)
-        val fetcher = JeeDiagramFetcher(
-            cacheDir = tempCacheDir,
-            networkAvailableProvider = { true },
-            transport = {
-                calls.incrementAndGet()
-                JeeDiagramFetcher.TransportResponse(200, "image/png", body = samplePngBytes)
-            }
-        )
+    fun offlineDiagramPack_indexesAll2224DiagramsAndEveryDataJsReferenceResolves() {
+        assertEquals("Offline diagram pack must contain all 2,224 diagrams", 2224, pack.entryCount)
 
-        val blockedUrls = listOf(
-            "http://cdn.quizrr.in/question-assets/a.png",
-            "https://evil.com/question-assets/a.png",
-            "https://cdn.quizrr.in.evil.com/question-assets/a.png",
-            "https://cdn.quizrr.in:8443/question-assets/a.png",
-            "https://user@cdn.quizrr.in/question-assets/a.png",
-            "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"
-        )
+        val dataJs = context.assets.open("jee-pwa/data.js").bufferedReader().use { it.readText() }
+        assertFalse("data.js must contain zero external cdn.quizrr.in URLs", dataJs.contains("cdn.quizrr.in"))
 
-        for (url in blockedUrls) {
-            val outcome = fetcher.fetch(url)
-            assertTrue("Expected POLICY_BLOCKED for $url", outcome is JeeDiagramFetcher.FetchOutcome.Failure)
-            val failure = outcome as JeeDiagramFetcher.FetchOutcome.Failure
-            assertEquals(JeeDiagramFetcher.DiagnosticStatus.POLICY_BLOCKED, failure.status)
-            assertEquals(403, failure.httpCode)
+        val regex = Regex("""diagrams/([a-f0-9]+\.[a-z0-9]+)""")
+        val matches = regex.findAll(dataJs).map { it.groupValues[1] }.toList()
+        assertTrue("Expected >2000 diagram references in data.js", matches.size >= 2400)
+
+        val uniqueNames = matches.toSet()
+        assertEquals("All 2,224 unique diagram files must be referenced in data.js", 2224, uniqueNames.size)
+
+        var missing = 0
+        for (name in uniqueNames) {
+            if (!pack.contains("diagrams/$name")) missing++
         }
-        assertEquals("Blocked URLs must never touch network transport", 0, calls.get())
+        assertEquals("Every diagram referenced in data.js must exist in diagrams.pak", 0, missing)
+
+        // Spot-check Alternating Current primary coil transformer question + 10 diverse entries
+        val acIdx = dataJs.indexOf("primary coil")
+        assertTrue("Alternating Current transformer question must exist in data.js", acIdx > 0)
+        val acSlice = dataJs.substring(acIdx, minOf(dataJs.length, acIdx + 1500))
+        val acDiagrams = regex.findAll(acSlice).map { it.groupValues[1] }.toList()
+        assertTrue("Alternating Current transformer question must reference local offline diagrams", acDiagrams.isNotEmpty())
+
+        val samples = (acDiagrams + uniqueNames.take(10)).distinct()
+        for (sample in samples) {
+            val payload = pack.readDiagram("file:///android_asset/jee-pwa/diagrams/$sample?retry=1")
+            assertNotNull("Expected readable payload for $sample", payload)
+            assertTrue("Payload for $sample must have valid image magic bytes", hasValidImageMagic(payload!!.bytes))
+
+            val webResp = pack.fetchAsWebResourceResponse("diagrams/$sample")
+            assertEquals(200, webResp.statusCode)
+            assertEquals(payload.mimeType, webResp.mimeType)
+            assertEquals("*", webResp.responseHeaders["Access-Control-Allow-Origin"])
+            assertEquals("cross-origin", webResp.responseHeaders["Cross-Origin-Resource-Policy"])
+            assertEquals("offline-pack", webResp.responseHeaders["X-FocusElite-Diagram-Source"])
+            assertEquals(payload.bytes.size.toString(), webResp.responseHeaders["Content-Length"])
+
+            val dataUri = pack.fetchAsDataUri("diagrams/$sample")
+            assertNotNull("Expected base64 data URI for $sample", dataUri)
+            assertTrue(dataUri!!.startsWith("data:${payload.mimeType};base64,"))
+        }
     }
 
     @Test
-    fun fetcher_cachesValidImageAndServesOfflineOnSubsequentLoad_whileRetryBypassesCache() {
-        val networkCalls = AtomicInteger(0)
-        var online = true
-        val requestedUrls = mutableListOf<String>()
-
-        val fetcher = JeeDiagramFetcher(
-            cacheDir = tempCacheDir,
-            networkAvailableProvider = { online },
-            transport = { url ->
-                networkCalls.incrementAndGet()
-                requestedUrls.add(url)
-                JeeDiagramFetcher.TransportResponse(200, "image/png", body = samplePngBytes)
-            }
+    fun offlineDiagramPack_rejectsTraversalAndMissingDiagramsSafely() {
+        val badInputs = listOf(
+            null,
+            "",
+            "   ",
+            "diagrams/../../etc/passwd",
+            "diagrams/nonexistent_file_12345.png",
+            "https://cdn.quizrr.in/question-assets/a.png"
         )
-
-        val url = "https://cdn.quizrr.in/question-assets/ts_eamcet/download(49).png"
-
-        // 1. First load fetches over HTTPS and caches locally
-        val first = fetcher.fetch(url)
-        assertTrue(first is JeeDiagramFetcher.FetchOutcome.Success)
-        first as JeeDiagramFetcher.FetchOutcome.Success
-        assertFalse(first.fromCache)
-        assertEquals("image/png", first.mimeType)
-        assertEquals(1, networkCalls.get())
-
-        // 2. Device goes offline -> second normal load succeeds from disk cache!
-        online = false
-        val second = fetcher.fetch(url)
-        assertTrue(second is JeeDiagramFetcher.FetchOutcome.Success)
-        second as JeeDiagramFetcher.FetchOutcome.Success
-        assertTrue(second.fromCache)
-        assertEquals(1, networkCalls.get())
-
-        // 3. Device comes back online and user taps Retry (?retry=1&t=...) -> bypasses cache and strips synthetic params
-        online = true
-        val retryOutcome = fetcher.fetch("$url?retry=1&t=1730000000")
-        assertTrue(retryOutcome is JeeDiagramFetcher.FetchOutcome.Success)
-        retryOutcome as JeeDiagramFetcher.FetchOutcome.Success
-        assertFalse(retryOutcome.fromCache)
-        assertEquals(2, networkCalls.get())
-        assertEquals(url, requestedUrls.last())
-
-        // 4. WebResourceResponse includes CORS, CORP, and Content-Length headers for file:// WebView compatibility
-        val webResp = fetcher.fetchAsWebResourceResponse(url)
-        assertEquals(200, webResp.statusCode)
-        assertEquals("image/png", webResp.mimeType)
-        assertEquals("*", webResp.responseHeaders["Access-Control-Allow-Origin"])
-        assertEquals("cross-origin", webResp.responseHeaders["Cross-Origin-Resource-Policy"])
-        assertEquals(samplePngBytes.size.toString(), webResp.responseHeaders["Content-Length"])
-
-        // 5. Base64 data URI fallback returns valid data:image/png;base64,... string
-        val (dataUri, diag) = fetcher.fetchAsDataUri(url)
-        assertTrue("Expected valid PNG data URI", dataUri != null && dataUri.startsWith("data:image/png;base64,"))
-        assertEquals("Loaded", diag)
+        for (bad in badInputs) {
+            assertNull("Expected null payload for $bad", pack.readDiagram(bad))
+            assertNull("Expected null data URI for $bad", pack.fetchAsDataUri(bad))
+            val resp = pack.fetchAsWebResourceResponse(bad)
+            assertEquals("Expected HTTP 404 for $bad", 404, resp.statusCode)
+        }
     }
 
     @Test
-    fun fetcher_allowsSameHostHttpsRedirect_andBlocksRedirectOutsideAllowlist() {
-        val urlInside = "https://cdn.quizrr.in/question-assets/old.png"
-        val urlOutside = "https://cdn.quizrr.in/question-assets/leak.png"
-
-        val fetcher = JeeDiagramFetcher(
-            cacheDir = tempCacheDir,
-            networkAvailableProvider = { true },
-            transport = { url ->
-                when (url) {
-                    urlInside -> JeeDiagramFetcher.TransportResponse(
-                        statusCode = 302,
-                        locationHeader = "https://cdn.quizrr.in/question-assets/new.png"
-                    )
-                    "https://cdn.quizrr.in/question-assets/new.png" -> JeeDiagramFetcher.TransportResponse(
-                        statusCode = 200,
-                        contentType = "image/png",
-                        body = samplePngBytes
-                    )
-                    urlOutside -> JeeDiagramFetcher.TransportResponse(
-                        statusCode = 302,
-                        locationHeader = "https://tracker.evil.com/img.png"
-                    )
-                    else -> JeeDiagramFetcher.TransportResponse(404)
-                }
-            }
-        )
-
-        val ok = fetcher.fetch(urlInside)
-        assertTrue(ok is JeeDiagramFetcher.FetchOutcome.Success)
-
-        val blocked = fetcher.fetch(urlOutside)
-        assertTrue(blocked is JeeDiagramFetcher.FetchOutcome.Failure)
-        blocked as JeeDiagramFetcher.FetchOutcome.Failure
-        assertEquals(JeeDiagramFetcher.DiagnosticStatus.REDIRECT_BLOCKED, blocked.status)
-        assertEquals(403, blocked.httpCode)
-    }
-
-    @Test
-    fun fetcher_recordsAccurateDiagnosticsForOfflineHttpErrorHtmlPayloadSslAndTimeout() {
-        val baseUrl = "https://cdn.quizrr.in/question-assets/q1.png"
-
-        // Offline cache miss
-        val offlineFetcher = JeeDiagramFetcher(
-            cacheDir = tempCacheDir,
-            networkAvailableProvider = { false },
-            transport = { throw AssertionError("Should not call transport when offline") }
-        )
-        val offlineOutcome = offlineFetcher.fetch(baseUrl) as JeeDiagramFetcher.FetchOutcome.Failure
-        assertEquals(JeeDiagramFetcher.DiagnosticStatus.OFFLINE, offlineOutcome.status)
-        assertTrue(offlineFetcher.getDiagnosticSummary(baseUrl).contains("Offline", ignoreCase = true))
-
-        // HTTP 404
-        val notFoundFetcher = JeeDiagramFetcher(
-            cacheDir = tempCacheDir,
-            networkAvailableProvider = { true },
-            transport = { JeeDiagramFetcher.TransportResponse(404, "text/plain") }
-        )
-        val notFound = notFoundFetcher.fetch(baseUrl) as JeeDiagramFetcher.FetchOutcome.Failure
-        assertEquals(JeeDiagramFetcher.DiagnosticStatus.HTTP_ERROR, notFound.status)
-        assertEquals(404, notFound.httpCode)
-        assertTrue(notFoundFetcher.getDiagnosticSummary(baseUrl).contains("404"))
-
-        // Captive portal HTML masquerading with HTTP 200
-        val htmlFetcher = JeeDiagramFetcher(
-            cacheDir = tempCacheDir,
-            networkAvailableProvider = { true },
-            transport = {
-                JeeDiagramFetcher.TransportResponse(
-                    statusCode = 200,
-                    contentType = "text/html",
-                    body = "<!DOCTYPE html><html><body>Wi-Fi Login</body></html>".toByteArray()
-                )
-            }
-        )
-        val invalid = htmlFetcher.fetch(baseUrl) as JeeDiagramFetcher.FetchOutcome.Failure
-        assertEquals(JeeDiagramFetcher.DiagnosticStatus.INVALID_CONTENT, invalid.status)
-
-        // SSL failure
-        val sslFetcher = JeeDiagramFetcher(
-            cacheDir = tempCacheDir,
-            networkAvailableProvider = { true },
-            transport = { throw SSLException("Cert mismatch") }
-        )
-        val ssl = sslFetcher.fetch(baseUrl) as JeeDiagramFetcher.FetchOutcome.Failure
-        assertEquals(JeeDiagramFetcher.DiagnosticStatus.SSL_ERROR, ssl.status)
-
-        // Timeout failure
-        val timeoutFetcher = JeeDiagramFetcher(
-            cacheDir = tempCacheDir,
-            networkAvailableProvider = { true },
-            transport = { throw SocketTimeoutException("Read timed out") }
-        )
-        val timeout = timeoutFetcher.fetch(baseUrl) as JeeDiagramFetcher.FetchOutcome.Failure
-        assertEquals(JeeDiagramFetcher.DiagnosticStatus.TIMEOUT, timeout.status)
-    }
-
-    @Test
-    fun practiceSession_diagramUriHelper_matchesOnlyQuizrrHttps() {
+    fun practiceSession_offlineDiagramUriHelper_matchesOnlyLocalBundledDiagrams() {
         assertTrue(
-            PracticeSessionActivity.isAllowlistedDiagramUri(
-                Uri.parse("https://cdn.quizrr.in/question-assets/99_percentile_module/a.png")
+            PracticeSessionActivity.isOfflineDiagramAssetUri(
+                Uri.parse("file:///android_asset/jee-pwa/diagrams/123456789abc.png")
             )
         )
         assertFalse(
-            PracticeSessionActivity.isAllowlistedDiagramUri(
-                Uri.parse("https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js")
+            PracticeSessionActivity.isOfflineDiagramAssetUri(
+                Uri.parse("file:///android_asset/jee-pwa/index.html")
             )
         )
         assertFalse(
-            PracticeSessionActivity.isAllowlistedDiagramUri(
-                Uri.parse("http://cdn.quizrr.in/question-assets/a.png")
+            PracticeSessionActivity.isOfflineDiagramAssetUri(
+                Uri.parse("file:///android_asset/jee-pwa/diagrams/../../etc/passwd")
+            )
+        )
+        assertFalse(
+            PracticeSessionActivity.isOfflineDiagramAssetUri(
+                Uri.parse("https://cdn.quizrr.in/question-assets/a.png")
             )
         )
     }
 
     @Test
-    fun bundledAppJs_protectsImgTagsBeforeMathFormattingAndSetsHandlersBeforeSrcOnRetry() {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        val appJs = ctx.assets.open("jee-pwa/app.js").bufferedReader().use { it.readText() }
+    fun appManifest_hasZeroInternetPermission() {
+        val pkgInfo = context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_PERMISSIONS
+        )
+        val perms = pkgInfo.requestedPermissions?.toSet() ?: emptySet()
+        assertFalse("android.permission.INTERNET must be absent (100% offline app)", perms.contains("android.permission.INTERNET"))
+    }
+
+    @Test
+    fun bundledJeePwaAssets_are100PercentOfflineAndPreserveImgProtection() {
+        val appJs = context.assets.open("jee-pwa/app.js").bufferedReader().use { it.readText() }
+        val indexHtml = context.assets.open("jee-pwa/index.html").bufferedReader().use { it.readText() }
+
+        assertFalse("index.html must not load external MathJax CDN", indexHtml.contains("cdn.jsdelivr.net"))
+        assertFalse("index.html must not reference http:// or https:// scripts", indexHtml.contains("<script src=\"http"))
 
         // Must tokenize <img> tags before LaTeX / formatInnerMath passes
         assertTrue(appJs.contains("@@IMGTOKEN"))

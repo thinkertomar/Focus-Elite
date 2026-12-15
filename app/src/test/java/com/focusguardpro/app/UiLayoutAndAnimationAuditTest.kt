@@ -142,8 +142,8 @@ class UiLayoutAndAnimationAuditTest {
         assertTrue("styles.css must respect prefers-reduced-motion", stylesCss.contains("prefers-reduced-motion: reduce"))
 
         assertEquals(
-            "WebView remote allowlist must remain strictly locked to cdn.quizrr.in and cdn.jsdelivr.net",
-            setOf("cdn.quizrr.in", "cdn.jsdelivr.net"),
+            "WebView remote allowlist must be empty in 100% offline zero-internet mode",
+            emptySet<String>(),
             PracticeSessionActivity.ALLOWED_REMOTE_HOSTS
         )
     }
@@ -228,5 +228,50 @@ class UiLayoutAndAnimationAuditTest {
             container.childCount - 1,
             weeklyIdx
         )
+    }
+
+    @Test
+    fun categorySettings_movesInfoToTopRightIconAndDescribesSIX() {
+        val controller = org.robolectric.Robolectric.buildActivity(CategorySettingsActivity::class.java).setup()
+        val activity = controller.get()
+
+        val infoBtn = activity.findViewById<android.widget.ImageButton>(R.id.btnCategoryInfo)
+        assertNotNull("Top-right btnCategoryInfo must exist", infoBtn)
+        assertEquals(View.VISIBLE, infoBtn.visibility)
+        assertNotNull("btnCategoryInfo must have accessibility contentDescription", infoBtn.contentDescription)
+
+        // Inline bulky banners must be gone from the main screen
+        val noticeCard = activity.findViewById<View>(R.id.focusLockNoticeCard)
+        assertEquals("Inline focusLockNoticeCard must stay hidden on main screen", View.GONE, noticeCard.visibility)
+
+        // Compact S / I / X legend bar must describe all categories
+        val legendRow = activity.findViewById<View>(R.id.categoryLegendRow)
+        assertNotNull("Compact categoryLegendRow must exist", legendRow)
+        assertEquals(View.VISIBLE, legendRow.visibility)
+        assertEquals("S Study", activity.findViewById<TextView>(R.id.legendStudy).text.toString())
+        assertEquals("I Improve", activity.findViewById<TextView>(R.id.legendImprove).text.toString())
+        assertTrue(activity.findViewById<TextView>(R.id.legendIgnore).text.toString().contains("X Ignore"))
+
+        // Tapping the top-right info icon must open the Category Guide dialog explaining S, I, X, and System Apps
+        infoBtn.performClick()
+        val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestDialog()
+        assertNotNull("Clicking btnCategoryInfo must show an AlertDialog", dialog)
+        assertTrue("Category Guide dialog must be showing", dialog.isShowing)
+
+        val collectedText = StringBuilder()
+        fun collectText(view: View) {
+            if (view is TextView) collectedText.append(view.text).append('\n')
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) collectText(view.getChildAt(i))
+            }
+        }
+        dialog.window?.decorView?.let { collectText(it) }
+        val textDump = collectedText.toString()
+
+        assertTrue("Info dialog must describe S (Study)", textDump.contains("Study — Always Allowed"))
+        assertTrue("Info dialog must describe I (Improve)", textDump.contains("Improve — Always Allowed"))
+        assertTrue("Info dialog must describe X (Ignore)", textDump.contains("Ignore — 30 min/day Cap"))
+        assertTrue("Info dialog must describe Unchecked (Distract)", textDump.contains("Unchecked — Distract"))
+        assertTrue("Info dialog must include System Apps Excluded notice", textDump.contains("Android System Apps Automatically Allowed"))
     }
 }
